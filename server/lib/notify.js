@@ -19,8 +19,9 @@ function notify(userId, title, body, link, mail = true) {
   db.prepare('INSERT INTO notifications(user_id,title,body,link,created_at) VALUES(?,?,?,?,?)').run(userId, title, body || '', link || '', nowLocal());
   if (mail) { const u = db.prepare('SELECT email FROM users WHERE id=?').get(userId); if (u) email(u.email, title, body || title); }
 }
+/** Avisa al personal de la cooperativa y, si se incluye OFFICE, a los oficinistas de la ventanilla global (HU-48). */
 function notifyRole(coopId, roles, title, body, link) {
-  for (const u of db.prepare(`SELECT id FROM users WHERE active=1 AND coop_id=? AND role IN (${roles.map(() => '?').join(',')})`).all(coopId, ...roles)) notify(u.id, title, body, link, false);
+  for (const u of db.prepare(`SELECT id FROM users WHERE active=1 AND role IN (${roles.map(() => '?').join(',')}) AND (coop_id=? OR (role='OFFICE' AND coop_id IS NULL))`).all(...roles, coopId)) notify(u.id, title, body, link, false);
 }
 function audit(req, action, entity, entityId, before, after) {
   const u = req && req.user;
