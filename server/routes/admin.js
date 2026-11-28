@@ -79,24 +79,24 @@ router.get('/admin/users', sa, (req, res) => {
   if (q) { c.push("(u.email LIKE ? OR u.nombres||' '||u.apellidos LIKE ? OR u.cedula LIKE ?)"); p.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (role) { c.push('u.role=?'); p.push(role); }
   if (coop_id) { c.push('u.coop_id=?'); p.push(+coop_id); }
-  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.role,u.coop_id,u.active,u.last_login,u.locked_until,c.short_name AS coop FROM users u LEFT JOIN cooperatives c ON c.id=u.coop_id ${c.length ? 'WHERE ' + c.join(' AND ') : ''} ORDER BY u.id DESC LIMIT 300`).all(...p));
+  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.role,u.coop_id,u.perm_void,u.active,u.last_login,u.locked_until,c.short_name AS coop FROM users u LEFT JOIN cooperatives c ON c.id=u.coop_id ${c.length ? 'WHERE ' + c.join(' AND ') : ''} ORDER BY u.id DESC LIMIT 300`).all(...p));
 });
 router.post('/admin/users', sa, (req, res) => {
   const b = req.body || {}; need(b.nombres, 'Nombres requeridos'); need(b.apellidos, 'Apellidos requeridos');
   if (!validEmail(b.email)) throw httpError(400, 'Correo inválido');
-  if (!['SUPERADMIN', 'COOP_ADMIN'].includes(b.role)) throw httpError(400, 'Desde aquí solo se crean SUPERADMIN o COOP_ADMIN');
+  if (!['SUPERADMIN', 'COOP_ADMIN', 'OFFICE'].includes(b.role)) throw httpError(400, 'Desde aquí se crean Administradores, usuarios de cooperativa u oficinistas');
   if (b.role === 'COOP_ADMIN') need(b.coop_id, 'Selecciona la cooperativa');
   if (b.cedula && !validCedula(b.cedula)) throw httpError(400, 'Cédula inválida');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(b.email)) throw httpError(409, 'Ya existe un usuario con ese correo');
   const pass = randCode(8);
-  const id = db.prepare('INSERT INTO users(email,cedula,nombres,apellidos,password_hash,role,coop_id,must_change) VALUES(?,?,?,?,?,?,?,1)').run(b.email.toLowerCase(), b.cedula || null, b.nombres, b.apellidos, bcrypt.hashSync(pass, 10), b.role, b.role === 'COOP_ADMIN' ? +b.coop_id : null).lastInsertRowid;
+  const id = db.prepare('INSERT INTO users(email,cedula,nombres,apellidos,password_hash,role,coop_id,perm_void,must_change) VALUES(?,?,?,?,?,?,?,?,1)').run(b.email.toLowerCase(), b.cedula || null, b.nombres, b.apellidos, bcrypt.hashSync(pass, 10), b.role, b.role === 'COOP_ADMIN' ? +b.coop_id : null, b.role === 'OFFICE' && b.perm_void ? 1 : 0).lastInsertRowid;
   audit(req, 'create', 'users', id, null, { email: b.email, role: b.role }); res.status(201).json({ id, temp_password: pass });
 });
 router.put('/admin/users/:id', sa, (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(+req.params.id); if (!u) throw httpError(404, 'No encontrado');
   if (u.id === req.user.id && req.body.active === 0) throw httpError(400, 'No puedes desactivarte');
   const b = { ...u, ...req.body };
-  db.prepare('UPDATE users SET active=?, failed_attempts=0, locked_until=NULL WHERE id=?').run(b.active ? 1 : 0, u.id);
+  db.prepare('UPDATE users SET active=?, perm_void=?, failed_attempts=0, locked_until=NULL WHERE id=?').run(b.active ? 1 : 0, u.role === 'OFFICE' && b.perm_void ? 1 : 0, u.id);
   audit(req, 'update', 'users', u.id, { active: u.active }, { active: b.active }); res.json({ ok: true });
 });
 router.post('/admin/users/:id/reset-password', sa, (req, res) => {

@@ -70,9 +70,9 @@ crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name',
 crud('/coop/seasons', 'season_rules', ['name', 'start_date', 'end_date', 'pct', 'active'], { order: 'start_date', validate: (b) => { need(b.name, 'Indica el nombre'); if (!/^\d{4}-\d{2}-\d{2}$/.test(b.start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b.end_date || '') || b.end_date < b.start_date) throw httpError(400, 'Rango de fechas inválido'); b.pct = Math.max(-50, Math.min(200, +b.pct || 0)); b.active = b.active ?? 1; } });
 
 /* ---------- Personal ---------- */
-const STAFF_ROLES = ['COOP_ADMIN', 'OFFICE', 'BUS'];
+const STAFF_ROLES = ['COOP_ADMIN', 'BUS']; // los oficinistas son de la ventanilla global y los crea el Administrador (HU-48)
 router.get('/coop/users', read, (req, res) => {
-  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.phone,u.role,u.crew_position,u.office_id,u.license,u.license_expires,u.active,u.perm_void,u.last_login,o.name AS office FROM users u LEFT JOIN offices o ON o.id=u.office_id WHERE u.coop_id=? AND u.role IN ('COOP_ADMIN','OFFICE','BUS') ORDER BY u.role,u.apellidos`).all(coopId(req)));
+  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.phone,u.role,u.crew_position,u.office_id,u.license,u.license_expires,u.active,u.perm_void,u.last_login,o.name AS office FROM users u LEFT JOIN offices o ON o.id=u.office_id WHERE u.coop_id=? AND u.role IN ('COOP_ADMIN','BUS') ORDER BY u.role,u.apellidos`).all(coopId(req)));
 });
 function checkStaff(b, id) {
   need(b.nombres, 'Nombres requeridos'); need(b.apellidos, 'Apellidos requeridos');
