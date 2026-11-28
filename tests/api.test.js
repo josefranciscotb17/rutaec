@@ -186,3 +186,30 @@ test('roles oficiales y CHECK de cooperativa (HU-36)', async () => {
   const ok = await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Ana', apellidos: 'Ruiz', email: 'bus.ayu@t.ec', role: 'BUS', crew_position: 'AYUDANTE' } });
   assert.equal(ok.status, 201);
 });
+
+test('ventanilla global: el oficinista vende y valida pagos de todas las cooperativas (HU-48)', async () => {
+  const off = await login('oficina.andina@rutaec.test');
+  const date = util.addDays(util.today(), 4);
+  const all = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data;
+  assert.equal(new Set(all.map((t) => t.coop_id)).size, 3, 've salidas de las 3 cooperativas');
+  const costa = db.prepare("SELECT id FROM cooperatives WHERE short_name LIKE '%Costa%'").get().id;
+  const only = (await api('GET', `/api/office/trips?date=${date}&coop_id=${costa}`, { token: off })).data;
+  assert.ok(only.length && only.every((t) => t.coop_id === costa), 'filtro por cooperativa');
+  const t = only[0];
+  const seat = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.find((s) => s.status === 'libre');
+  await api('POST', '/api/office/cash/open', { token: off, body: { opening_cents: 0 } });
+  const sale = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'EFECTIVO', passengers: [{ seatId: seat.id, cedula: util.makeCedula('171234567'), nombres: 'Ana', apellidos: 'Global', category: 'ADULTO' }] } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  assert.equal(db.prepare('SELECT coop_id FROM orders WHERE id=?').get(sale.data.id).coop_id, costa, 'la venta queda en la cooperativa dueña del viaje');
+  const g = await login('gerente.andina@rutaec.test');
+  assert.equal((await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=1`, { token: g })).status, 404, 'la cooperativa sigue aislada');
+  const pays = (await api('GET', '/api/office/payments', { token: off })).data;
+  assert.ok(pays.every((p) => p.coop_name && Array.isArray(p.bank_accounts)), 'cada pago trae su cooperativa y cuentas');
+  assert.throws(() => db.prepare("UPDATE users SET coop_id=1 WHERE email='oficina.andina@rutaec.test'").run(), /OFFICE_GLOBAL/);
+  const sa = await login('admin@rutaec.test');
+  const nu = await api('POST', '/api/admin/users', { token: sa, body: { nombres: 'Olga', apellidos: 'Ventanilla', email: 'olga.ventanilla@t.ec', role: 'OFFICE', perm_void: 1 } });
+  assert.equal(nu.status, 201, JSON.stringify(nu.data));
+  const olga = db.prepare('SELECT role, coop_id, perm_void FROM users WHERE email=?').get('olga.ventanilla@t.ec');
+  assert.deepEqual({ ...olga }, { role: 'OFFICE', coop_id: null, perm_void: 1 });
+  assert.equal((await api('POST', '/api/coop/users', { token: g, body: { nombres: 'X', apellidos: 'Y', email: 'x.of@t.ec', role: 'OFFICE' } })).status, 400, 'la cooperativa ya no crea oficinistas');
+});
