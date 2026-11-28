@@ -3,6 +3,15 @@
 const OFF = ['OFFICE', 'COOP_ADMIN'];
 const pw = () => (App.user.office && App.user.office.printer_width) || 80;
 const autoPrint = () => !App.user.office || App.user.office.auto_print;
+/* Ventanilla global (HU-48): el oficinista ve todas las cooperativas y puede filtrar por una */
+const isGlobal = () => App.user.role === 'OFFICE';
+const coopChip = (t) => (t.coop_name ? html`<span class="chip" style="background:${t.coop_color || 'var(--primary)'};color:#fff">${t.coop_name}</span>` : '');
+async function coopFilter(cur, act) {
+  if (!isGlobal()) return '';
+  const coops = (await api('/catalog')).coops;
+  return html`<select style="width:auto" data-change="${act}" aria-label="Cooperativa"><option value="">Todas las cooperativas</option>${opts(coops, cur, (c) => c.id, (c) => c.short_name || c.name)}</select>`;
+}
+const coopQ = (c) => (c ? '&coop_id=' + c : '');
 
 route('/office', async () => {
   const d = await api('/office/dashboard'), trips = await api('/office/trips');
@@ -15,30 +24,32 @@ route('/office', async () => {
 }, OFF);
 function tripsTable(trips) {
   if (!trips.length) return empty('No hay salidas programadas para esta fecha.', '🚌');
-  return tbl(['Hora', 'Ruta', 'Bus', 'Ocupación', 'Estado', ''], trips.map((t) => html`<tr><td><b>${ftime(t.depart_at)}</b></td><td>${t.origin} → ${t.dest} ${t.kind === 'CON_PARADAS' ? html`<span class="chip info">paradas</span>` : ''}</td><td>${t.bus_number} · ${t.plate}</td><td>${t.sold}/${t.capacity}</td><td>${chip(t.status)}</td>
+  return tbl(['Hora', 'Cooperativa', 'Ruta', 'Bus', 'Ocupación', 'Estado', ''], trips.map((t) => html`<tr><td><b>${ftime(t.depart_at)}</b></td><td>${coopChip(t)}</td><td>${t.origin} → ${t.dest} ${t.kind === 'CON_PARADAS' ? html`<span class="chip info">paradas</span>` : ''}</td><td>${t.bus_number} · ${t.plate}</td><td>${t.sold}/${t.capacity}</td><td>${chip(t.status)}</td>
     <td class="right nowrap"><a class="btn sm" href="#/office/sell?trip=${t.id}">Vender</a> <button class="btn sm sec" data-act="manifest" data-id="${t.id}">Manifiesto</button></td></tr>`));
 }
 App.A.manifest = (el) => openPrint(`/manifest/${el.dataset.id}`);
 route('/office/trips', async (p, q) => {
-  const date = q.date || todayStr(), trips = await api('/office/trips?date=' + date);
-  paint(view(), html`<div class="row spread"><h1>Salidas y manifiestos</h1><input type="date" value="${date}" style="width:auto" data-change="tripsDate"></div><div class="card">${tripsTable(trips)}</div>`);
+  const date = q.date || todayStr(), coop = q.coop || '', trips = await api('/office/trips?date=' + date + coopQ(coop));
+  paint(view(), html`<div class="row spread"><h1>Salidas y manifiestos</h1><div class="row">${await coopFilter(coop, 'tripsCoop')}<input type="date" value="${date}" style="width:auto" data-change="tripsDate" id="tripsDate"></div></div><div class="card">${tripsTable(trips)}</div>`);
 }, OFF);
-App.A.tripsDate = (el) => go('/office/trips?date=' + el.value);
+App.A.tripsDate = (el) => go('/office/trips?date=' + el.value + (parseHash().q.coop ? '&coop=' + parseHash().q.coop : ''));
+App.A.tripsCoop = (el) => go('/office/trips?date=' + $('#tripsDate').value + (el.value ? '&coop=' + el.value : ''));
 
 /* ---------- Punto de venta ---------- */
 let POS = null;
 route('/office/sell', async (p, q) => {
-  POS = { date: q.date || todayStr(), trips: [], trip: null, from: 0, to: 0, seats: new Map(), all: [], session: await api('/office/cash/current'), done: null };
+  POS = { date: q.date || todayStr(), coop: q.coop || '', trips: [], trip: null, from: 0, to: 0, seats: new Map(), all: [], session: await api('/office/cash/current'), done: null };
   if (q.trip) { await posLoadTrips(); const t = POS.trips.find((x) => String(x.id) === q.trip); if (t) await posPick(t.id); } else await posLoadTrips();
   posDraw();
 }, OFF);
-async function posLoadTrips() { POS.trips = await api('/office/trips?date=' + POS.date); }
+async function posLoadTrips() { POS.trips = await api('/office/trips?date=' + POS.date + coopQ(POS.coop)); POS.filter = await coopFilter(POS.coop, 'posCoop'); }
 function posDraw() {
-  paint(view(), html`<div class="row spread mb"><h1>Venta de boletos</h1><div class="row"><span class="chip ${POS.session ? 'ok' : 'warn'}">${POS.session ? 'Caja abierta' : 'Caja cerrada'}</span><input type="date" value="${POS.date}" style="width:auto" data-change="posDate"></div></div>
-    <div class="card mb"><div class="row" style="overflow-x:auto;flex-wrap:nowrap">${POS.trips.length ? POS.trips.map((t) => html`<button class="btn ${POS.trip && POS.trip.id === t.id ? '' : 'sec'}" style="flex:none;flex-direction:column;align-items:flex-start;line-height:1.2" data-act="posTrip" data-id="${t.id}"><b>${ftime(t.depart_at)}</b><span class="small">${t.origin}→${t.dest}</span><span class="small">${t.sold}/${t.capacity}</span></button>`) : html`<span class="muted">Sin salidas para esta fecha.</span>`}</div></div>
+  paint(view(), html`<div class="row spread mb"><h1>Venta de boletos</h1><div class="row">${POS.filter || ''}<span class="chip ${POS.session ? 'ok' : 'warn'}">${POS.session ? 'Caja abierta' : 'Caja cerrada'}</span><input type="date" value="${POS.date}" style="width:auto" data-change="posDate"></div></div>
+    <div class="card mb"><div class="row" style="overflow-x:auto;flex-wrap:nowrap">${POS.trips.length ? POS.trips.map((t) => html`<button class="btn ${POS.trip && POS.trip.id === t.id ? '' : 'sec'}" style="flex:none;flex-direction:column;align-items:flex-start;line-height:1.2" data-act="posTrip" data-id="${t.id}"><b>${ftime(t.depart_at)}</b><span class="small">${t.coop_name || ''}</span><span class="small">${t.origin}→${t.dest}</span><span class="small">${t.sold}/${t.capacity}</span></button>`) : html`<span class="muted">Sin salidas para esta fecha.</span>`}</div></div>
     <div id="posBody">${POS.trip ? '' : html`<div class="card">${empty('Selecciona una salida para vender.', '🎟️')}</div>`}</div>`);
   if (POS.trip) posBody();
 }
+App.A.posCoop = async (el) => { POS.coop = el.value; POS.trip = null; POS.seats.clear(); await posLoadTrips(); posDraw(); };
 App.A.posDate = async (el) => { POS.date = el.value; POS.trip = null; POS.seats.clear(); await posLoadTrips(); posDraw(); };
 App.A.posTrip = async (el) => { await posPick(+el.dataset.id); posDraw(); };
 async function posPick(id) { POS.trip = POS.trips.find((t) => t.id === id); POS.from = 0; POS.to = POS.trip.stops.length - 1; POS.seats.clear(); await posSeats(); }
@@ -50,7 +61,7 @@ function estimate(seat, cat) {
 function posBody() {
   const t = POS.trip, list = [...POS.seats.values()];
   paint($('#posBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start" id="posGrid">
-    <div class="card center"><div class="row spread" style="text-align:left"><div><b>${t.origin} → ${t.dest}</b><div class="small muted">Bus ${t.bus_number} · ${t.plate} · ${chip(t.status)}</div></div></div>
+    <div class="card center"><div class="row spread" style="text-align:left"><div><b>${t.origin} → ${t.dest}</b> ${coopChip(t)}<div class="small muted">Bus ${t.bus_number} · ${t.plate} · ${chip(t.status)}</div></div></div>
       <div class="frm mt" style="text-align:left"><div><label>Sube en</label><select data-change="posFrom">${t.stops.slice(0, -1).map((s) => html`<option value="${s.ord}" ${s.ord === POS.from ? raw('selected') : ''}>${s.city} · ${ftime(addMin(t.depart_at, s.minutes))}</option>`)}</select></div>
       <div><label>Baja en</label><select data-change="posTo">${t.stops.filter((s) => s.ord > POS.from).map((s) => html`<option value="${s.ord}" ${s.ord === POS.to ? raw('selected') : ''}>${s.city}</option>`)}</select></div></div>
       <div class="mt" id="posSeats">${seatMapHtml(POS.all, new Set(POS.seats.keys()))}</div></div>
@@ -112,15 +123,16 @@ async function drawPayments() {
   const list = await api('/office/payments');
   if (!$('#view')) return;
   paint(view(), html`<div class="row spread"><h1>Pagos por validar</h1><span class="chip info">${list.length} pendientes</span></div>
-    ${list.length ? list.map((p) => html`<div class="card"><div class="row spread" style="align-items:start"><div class="grow"><b>Orden ${p.order_code}</b> <span class="chip ${p.waiting_min > 15 ? 'err' : 'warn'}">espera ${p.waiting_min} min</span>
+    ${list.length ? list.map((p) => html`<div class="card"><div class="row spread" style="align-items:start"><div class="grow"><b>Orden ${p.order_code}</b> ${coopChip(p)} <span class="chip ${p.waiting_min > 15 ? 'err' : 'warn'}">espera ${p.waiting_min} min</span>
       <div class="small muted">${p.nombres ? p.nombres + ' ' + p.apellidos + ' · ' + p.email : ''}</div><div class="mt">${p.trip.origin} → ${p.trip.dest} · ${fdt(p.trip.depart_at)} · Bus ${p.trip.bus_number}</div>
       <div class="small mt">${p.tickets.map((t) => `${t.seat}: ${t.nombres} ${t.apellidos} (${t.cedula})`).join(' | ')}</div>
-      <table class="mt" style="max-width:420px"><tr><td class="muted">Total de la orden</td><td class="right"><b>${money(p.total_cents)}</b></td></tr><tr><td class="muted">Monto del comprobante</td><td class="right"><b style="${p.amount_cents !== p.total_cents ? 'color:var(--err)' : ''}">${money(p.amount_cents)}</b></td></tr><tr><td class="muted">Banco / referencia</td><td class="right">${p.bank || '-'} · <span class="mono">${p.reference}</span></td></tr><tr><td class="muted">Fecha del pago</td><td class="right">${p.paid_date || '-'}</td></tr></table></div>
+      <table class="mt" style="max-width:420px"><tr><td class="muted">Total de la orden</td><td class="right"><b>${money(p.total_cents)}</b></td></tr><tr><td class="muted">Monto del comprobante</td><td class="right"><b style="${p.amount_cents !== p.total_cents ? 'color:var(--err)' : ''}">${money(p.amount_cents)}</b></td></tr><tr><td class="muted">Banco / referencia</td><td class="right">${p.bank || '-'} · <span class="mono">${p.reference}</span></td></tr><tr><td class="muted">Fecha del pago</td><td class="right">${p.paid_date || '-'}</td></tr></table>
+      <div class="small mt"><b>Cuentas de ${p.coop_name}:</b> ${p.bank_accounts.length ? p.bank_accounts.map((a) => `${a.bank} ${a.type} ${a.number} (${a.holder})`).join(' · ') : 'sin cuentas registradas'}</div></div>
       <div class="center">${/\.pdf$/i.test(p.proof_file) ? html`<button class="btn sec" data-act="viewProof" data-f="${p.proof_file}">Abrir PDF</button>` : html`<img data-src="/files/${p.proof_file}" alt="Comprobante" style="max-width:200px;max-height:220px;border-radius:10px;border:1px solid var(--line);cursor:zoom-in" data-act="viewProof" data-f="${p.proof_file}">`}<div class="small muted">toca para ampliar</div></div></div>
-      <div class="row mt"><button class="btn ok" data-act="approve" data-id="${p.id}">✔ Aprobar y emitir</button><button class="btn err" data-act="reject" data-id="${p.id}">✖ Rechazar</button></div></div>`) : html`<div class="card">${empty('No hay comprobantes pendientes. ¡Todo al día!', '✅')}</div>`}`);
+      <div class="row mt"><button class="btn ok" data-act="approve" data-id="${p.id}" data-coop="${p.coop_name}">✔ Aprobar y emitir</button><button class="btn err" data-act="reject" data-id="${p.id}">✖ Rechazar</button></div></div>`) : html`<div class="card">${empty('No hay comprobantes pendientes. ¡Todo al día!', '✅')}</div>`}`);
 }
 App.A.viewProof = async (el) => { const f = el.dataset.f; if (/\.pdf$/i.test(f)) return openFile('/files/' + f); modal('Comprobante', html`<img data-src="/files/${f}" style="max-width:100%">`, { wide: true }); };
-App.A.approve = async (el) => { if (!(await confirmBox('Aprobar pago', 'Verifica que el dinero ya esté en la cuenta de la cooperativa. Se emitirán los boletos.', 'Aprobar'))) return; await guard(el, async () => { await api(`/office/payments/${el.dataset.id}/approve`, { method: 'POST' }); toast('Pago aprobado y boletos emitidos', 'ok'); drawPayments(); }); };
+App.A.approve = async (el) => { if (!(await confirmBox('Aprobar pago', `Verifica que el dinero ya esté en la cuenta de ${el.dataset.coop || 'la cooperativa'}. Se emitirán los boletos.`, 'Aprobar'))) return; await guard(el, async () => { await api(`/office/payments/${el.dataset.id}/approve`, { method: 'POST' }); toast('Pago aprobado y boletos emitidos', 'ok'); drawPayments(); }); };
 App.A.reject = async (el) => { const r = await promptBox('Rechazar pago', 'Motivo (se enviará al cliente)', { area: true, okLabel: 'Rechazar' }); if (!r) return; await guard(el, async () => { await api(`/office/payments/${el.dataset.id}/reject`, { method: 'POST', body: { reason: r } }); toast('Pago rechazado', 'ok'); drawPayments(); }); };
 
 /* ---------- Órdenes ---------- */
