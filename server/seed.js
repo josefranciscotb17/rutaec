@@ -124,8 +124,8 @@ async function run({ force = false } = {}) {
       const staff = { drivers: [], assistants: [] };
       const mk = (email, nom, ape, role, extra) => user(email, nom, ape, role, { coop: cid, ...extra });
       mk(`gerente.${C.key}@rutaec.test`, 'Gerente', C.short, 'COOP_ADMIN');
-      mk(`oficina.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { office: off1, void: true });
-      mk(`oficina2.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { office: off2 });
+      user(`oficina.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { void: true }); // ventanilla global (HU-48): sin cooperativa
+      user(`oficina2.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE');
       for (let i = 1; i <= C.nbuses; i++) {
         staff.drivers.push({ id: mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', license: 'E' + (1000000 + i * 1111 + cid), licExp: addDays(T, i === 2 ? 20 : 400) }) });
         staff.assistants.push({ id: mk(`ayudante${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'AYUDANTE' }) });
