@@ -53,6 +53,7 @@ erDiagram
 - `fares(frequency_id, from_ord, to_ord)` es la matriz de tarifas por par de paradas.
 - `bus_seats.kind` (migración 004): `NORMAL`, `VIP`, `DISCAPACIDAD`, `TRIPULACION` o `BLOQUEADO`; los dos últimos tienen `sellable = 0`. Los asientos 1 y 2 son del chofer y el copiloto: la numeración de pasajeros empieza en 3. Con `has_bathroom` el generador quita los 2 últimos asientos del piso 1.
 - Con boletos vigentes en un bus se puede cambiar el `kind` de sus asientos, pero no agregar ni quitar asientos (no se renumera un boleto ya impreso).
+- `featured_routes` y `cooperatives.featured_limit` (migración 006): la cooperativa destaca frecuencias dentro del cupo que fija el Administrador; un disparador impide superar el cupo.
 - `bus_photos`: galería de hasta 6 fotos por bus; `buses.photo` se conserva como portada.
 - Todo bus pertenece a un grupo de su misma cooperativa (disparadores `buses_group_ins` y `buses_group_upd`).
 - `payments`: detección de duplicados por `proof_hash` y por `(banco, referencia, monto)` en la lógica de subida.

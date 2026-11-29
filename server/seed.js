@@ -140,6 +140,8 @@ async function run({ force = false } = {}) {
         autoFares(st, full).forEach(f => ins('INSERT INTO fares(frequency_id,from_ord,to_ord,price_cents) VALUES(?,?,?,?)', fid, f.from_ord, f.to_ord, f.price_cents));
         fids.push({ id: fid, depart_time: hh, days: '1111111', duration_min: dur });
       }
+      // Rutas destacadas (HU-40): la primera cooperativa tiene cupo 2 y una ruta ya destacada
+      if (C === COOPS[0]) { db.prepare('UPDATE cooperatives SET featured_limit=2 WHERE id=?').run(cid); ins('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)', cid, fids[0].id); }
       // Hoja de ruta (rotación) de hace 3 días a 14 días y viajes
       const start = addDays(T, -14), end = addDays(T, 14);
       const rot = generateRotation({ buses, frequencies: fids, start, end, drivers: staff.drivers, assistants: staff.assistants });
