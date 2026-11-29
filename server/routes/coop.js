@@ -238,7 +238,7 @@ router.get('/coop/buses/:id/photos', read, (req, res) => {
   res.json(db.prepare('SELECT id,url,ord FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(b.id));
 });
 router.post('/coop/buses/:id/photos', write, imagesUpload, (req, res) => {
-  const b = own('buses', req.params.id, coopId(req)), files = req.files || [];
+  const b = own('buses', req.params.id, coopId(req)), files = Array.isArray(req.files) ? req.files : [];
   if (!files.length) throw httpError(400, 'Adjunta al menos una foto');
   const n = db.prepare('SELECT COUNT(*) n FROM bus_photos WHERE bus_id=?').get(b.id).n;
   if (n + files.length > MAX_PHOTOS) throw httpError(400, `Máximo ${MAX_PHOTOS} fotos por bus (ya tiene ${n})`);
