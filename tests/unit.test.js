@@ -61,3 +61,11 @@ test('categoría calculada en el servidor y VIP con descuento (HU-41)', () => {
   const pr = pt({ base: 1000, factorPct: 130, seasonPct: 0, category: 'TERCERA_EDAD', feeCents: 20 });
   assert.equal(pr.base - pr.discount, 650, '$10,00 × 1,30 × 0,50 = $6,50'); assert.equal(pr.total, 670, 'la tasa no lleva descuento');
 });
+
+test('parada actual según la hora (HU-42)', () => {
+  const { currentStop } = require('../server/lib/core');
+  const trip = { depart_at: '2026-11-25 08:00:00', started_at: null, stops: [{ ord: 0, minutes: 0 }, { ord: 1, minutes: 60 }, { ord: 2, minutes: 120 }, { ord: 3, minutes: 200 }] };
+  assert.equal(currentStop(trip, '2026-11-25 07:30:00'), 0, 'antes de salir');
+  assert.equal(currentStop(trip, '2026-11-25 09:10:00'), 1);
+  assert.equal(currentStop(trip, '2026-11-25 12:00:00'), 2, 'nunca devuelve el destino');
+});

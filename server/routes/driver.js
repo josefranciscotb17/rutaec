@@ -57,10 +57,10 @@ router.get('/driver/trips/:id/summary', ...crew, (req, res) => res.json(summary(
 /** Datos del viaje para uso sin conexión */
 router.get('/driver/trips/:id/manifest', ...crew, (req, res) => {
   const t = myTrip(req, req.params.id);
-  const rows = db.prepare(`SELECT tk.id, tk.public_id, tk.qr_tag, tk.short_code, tk.status, tk.category, tk.from_ord, tk.to_ord, tk.number, s.label seat, st.name seat_type, p.nombres, p.apellidos, p.cedula FROM tickets tk JOIN passengers p ON p.id=tk.passenger_id JOIN bus_seats s ON s.id=tk.seat_id JOIN seat_types st ON st.id=s.seat_type_id WHERE tk.trip_id=? AND tk.status IN ('VALIDO','ABORDADO','BAJO','NO_SHOW','ANULADO')`).all(t.id);
-  const city = (o) => t.stops.find(s => s.ord === o).city;
+  const rows = db.prepare(`SELECT tk.id, tk.public_id, tk.qr_tag, tk.short_code, tk.status, tk.category, tk.from_ord, tk.to_ord, tk.boarding_ord, tk.number, s.label seat, st.name seat_type, p.nombres, p.apellidos, p.cedula FROM tickets tk JOIN passengers p ON p.id=tk.passenger_id JOIN bus_seats s ON s.id=tk.seat_id JOIN seat_types st ON st.id=s.seat_type_id WHERE tk.trip_id=? AND tk.status IN ('VALIDO','ABORDADO','BAJO','NO_SHOW','ANULADO')`).all(t.id);
+  const city = (o) => (t.stops.find(s => s.ord === o) || { city: 'parada ' + o }).city;
   res.json({ trip: { id: t.id, date: t.date, depart_at: t.depart_at, status: t.status, bus_number: t.bus_number, stops: t.stops, origin: t.stops[0].city, dest: t.stops[t.stops.length - 1].city },
-    downloaded_at: nowLocal(), tickets: rows.map(r => ({ id: r.id, code: r.public_id + r.qr_tag, short_code: r.short_code, status: r.status, seat: r.seat, seat_type: r.seat_type, category: r.category, name: `${r.nombres} ${r.apellidos}`, cedula: maskCedula(r.cedula), from: city(r.from_ord), to: city(r.to_ord) })), counts: counts(t.id) });
+    downloaded_at: nowLocal(), tickets: rows.map(r => ({ id: r.id, code: r.public_id + r.qr_tag, short_code: r.short_code, status: r.status, seat: r.seat, seat_type: r.seat_type, category: r.category, name: `${r.nombres} ${r.apellidos}`, cedula: maskCedula(r.cedula), from: city(r.from_ord), to: city(r.to_ord), boarded_at_stop: r.boarding_ord != null ? city(r.boarding_ord) : null })), counts: counts(t.id), current_stop: core.currentStop(t) });
 });
 
 function parseCode(raw) {
@@ -75,7 +75,8 @@ function processScan(user, { code, tripId, offline, scannedAt, device }) {
   if (c.length === 34) { const pub = c.slice(0, 26); if (hmac(pub, 8) !== c.slice(26)) bad = true; else t = db.prepare('SELECT * FROM tickets WHERE public_id=?').get(pub); }
   else if (c.length === 10) t = db.prepare('SELECT * FROM tickets WHERE short_code=?').get(c);
   else bad = true;
-  const log = (result, tk) => db.prepare('INSERT INTO scan_events(ticket_id,trip_id,code,result,device,offline,user_id,scanned_at) VALUES(?,?,?,?,?,?,?,?)').run(tk ? tk.id : null, trip ? trip.id : null, c.slice(0, 40), result, device || null, offline ? 1 : 0, user.id, now);
+  const stop = trip ? core.currentStop(trip, now) : null; // parada donde se escanea (HU-42)
+  const log = (result, tk) => db.prepare('INSERT INTO scan_events(ticket_id,trip_id,code,result,device,offline,user_id,scanned_at,stop_ord) VALUES(?,?,?,?,?,?,?,?,?)').run(tk ? tk.id : null, trip ? trip.id : null, c.slice(0, 40), result, device || null, offline ? 1 : 0, user.id, now, stop);
   if (bad || !t) { log('INVALIDO', null); return { result: 'INVALIDO', message: 'Código no reconocido' }; }
   const f = core.ticketFull(t.id);
   const info = { name: `${f.nombres} ${f.apellidos}`, seat: f.seat_label, seat_type: f.seat_type, category: f.category, cedula: maskCedula(f.cedula), from: f.from.city, to: f.to.city, number: f.number, date: f.trip.date };
@@ -107,8 +108,12 @@ router.post('/driver/trips/:id/alight', ...crew, (req, res) => {
 });
 router.post('/driver/sale', ...crew, (req, res) => {
   const b = req.body || {}, t = myTrip(req, b.tripId);
+  // Parada real de abordaje (HU-42): la actual según la hora, o la que corrige el chofer
+  const boarding = b.boarding_ord != null && b.boarding_ord !== '' ? +b.boarding_ord : core.currentStop(t);
+  if (!core.stopAt(t, boarding) || !(boarding < +b.to)) throw httpError(400, 'La parada de abordaje no es válida para este tramo');
   const id = tx(() => {
-    const oid = core.createOrder({ tripId: t.id, from: b.from, to: b.to, passengers: b.passengers, channel: 'RUTA', sellerId: req.user.id, expiresMinutes: 5 });
+    const oid = core.createOrder({ tripId: t.id, from: boarding, to: b.to, passengers: b.passengers, channel: 'RUTA', sellerId: req.user.id, expiresMinutes: 5 });
+    db.prepare('UPDATE tickets SET boarding_ord=? WHERE order_id=?').run(boarding, oid);
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
     db.prepare("INSERT INTO payments(order_id,method,amount_cents,status,reviewed_by,reviewed_at,created_at) VALUES(?, 'EFECTIVO', ?, 'APROBADO', ?, ?, ?)").run(oid, o.total_cents, req.user.id, nowLocal(), nowLocal());
     core.issueTickets(oid, req.user.id, 'EFECTIVO');
@@ -118,6 +123,7 @@ router.post('/driver/sale', ...crew, (req, res) => {
   audit(req, 'ROUTE_SALE', 'order', id);
   res.status(201).json(require('./sales').orderDetail(db.prepare('SELECT * FROM orders WHERE id=?').get(id)));
 });
+router.get('/driver/trips/:id/current-stop', ...crew, (req, res) => { const t = myTrip(req, req.params.id), o = core.currentStop(t); res.json({ ord: o, city: core.stopAt(t, o).city }); });
 router.get('/driver/trips/:id/free-seats', ...crew, (req, res) => {
   const t = myTrip(req, req.params.id);
   const m = core.seatMap(t.id, +req.query.from, +req.query.to);

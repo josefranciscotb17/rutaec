@@ -83,6 +83,7 @@
 | `POST` | `/api/driver/scans/batch` | Bus (chofer / ayudante) |
 | `POST` | `/api/driver/trips/:id/alight` | Bus (chofer / ayudante) |
 | `POST` | `/api/driver/sale` | Bus (chofer / ayudante) |
+| `GET` | `/api/driver/trips/:id/current-stop` | Bus (chofer / ayudante) |
 | `GET` | `/api/driver/trips/:id/free-seats` | Bus (chofer / ayudante) |
 | `POST` | `/api/driver/trips/:id/incident` | Bus (chofer / ayudante) |
 
