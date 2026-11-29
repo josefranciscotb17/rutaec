@@ -108,13 +108,33 @@ router.post('/coop/users/:id/reset-password', write, (req, res) => {
 });
 
 /* ---------- Plantillas de asientos ---------- */
-/** Genera un diseño: filas x columnas, pasillo tras 'aisle' columnas, pisos, filas VIP delanteras */
-function genLayout({ floors = 1, rows = 10, cols = 4, aisle = 2, vip_rows = 0, vip_name = 'VIP', normal_name = 'Normal', upper_name = 'Piso superior' }) {
-  const out = []; let n = 1;
-  for (let f = 1; f <= floors; f++) for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) {
-    const col = c + (c > aisle ? 1 : 0);
-    out.push({ f, r, c: col, label: String(n++), type: f === 1 ? (r <= vip_rows ? vip_name : normal_name) : upper_name });
+/**
+ * Genera la distribución de asientos de pasajeros (HU-37).
+ * - Los puestos 1 y 2 son del chofer y el copiloto: no se generan y la numeración empieza en first_label (3).
+ * - total_seats (por piso) define las filas; si no llega, se usa rows (compatibilidad con plantillas viejas).
+ * - has_bathroom quita los 2 últimos asientos del primer piso (fila trasera, lado derecho) para el baño.
+ */
+function genLayout({ floors = 1, rows, total_seats, cols = 4, aisle = 2, vip_rows = 0, has_bathroom = false, first_label = 3, vip_name = 'VIP', normal_name = 'Normal', upper_name = 'Piso superior' }) {
+  floors = +floors || 1; cols = +cols || 4; aisle = +aisle || 2; first_label = +first_label || 3;
+  if (total_seats != null) {
+    total_seats = +total_seats;
+    if (!(total_seats >= 10 && total_seats <= 70)) throw httpError(400, 'El total de asientos por piso debe estar entre 10 y 70');
+    rows = Math.ceil(total_seats / cols);
   }
+  rows = +rows || 10;
+  const out = [];
+  for (let f = 1; f <= floors; f++) {
+    const perFloor = total_seats != null ? total_seats : rows * cols;
+    let k = 0;
+    for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols && k < perFloor; c++, k++) {
+      out.push({ f, r, c: c + (c > aisle ? 1 : 0), type: f === 1 ? (r <= vip_rows ? vip_name : normal_name) : upper_name });
+    }
+  }
+  if (has_bathroom === true || has_bathroom === 1 || has_bathroom === '1') {
+    const last = out.filter((s) => s.f === 1).sort((a, b) => b.r - a.r || b.c - a.c).slice(0, 2);
+    for (const s of last) out.splice(out.indexOf(s), 1);
+  }
+  out.forEach((s, i) => { s.label = String(first_label + i); });
   return out;
 }
 router.post('/coop/seat-templates/generate', write, (req, res) => res.json({ layout: genLayout(req.body || {}) }));
