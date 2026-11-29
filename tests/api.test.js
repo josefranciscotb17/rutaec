@@ -355,3 +355,23 @@ test('funcionalidades no solicitadas retiradas (HU-50)', async () => {
   assert.equal((await api('GET', '/api/admin/seasons', { token: sa })).status, 404, 'sin temporadas globales');
   assert.equal(require('../server/lib/core').seasonPct(1, date), 0, 'el precio no lleva recargo de temporada');
 });
+
+test('venta en ruta guarda la parada real de abordaje (HU-42)', async () => {
+  const trip = db.prepare(`SELECT t.id, t.driver_id FROM trips t JOIN frequencies f ON f.id=t.frequency_id WHERE f.kind='CON_PARADAS' AND t.status='PROGRAMADO' AND t.date>? AND t.driver_id IS NOT NULL
+    AND (SELECT COUNT(*) FROM frequency_stops s WHERE s.frequency_id=f.id) >= 3 ORDER BY t.date LIMIT 1`).get(util.today());
+  const drv = await login(db.prepare('SELECT email FROM users WHERE id=?').get(trip.driver_id).email);
+  const cur = (await api('GET', `/api/driver/trips/${trip.id}/current-stop`, { token: drv })).data;
+  assert.equal(cur.ord, 0, 'antes de salir, la parada actual es el origen');
+  db.prepare("UPDATE trips SET status='EN_RUTA', started_at=? WHERE id=?").run(util.nowLocal(), trip.id); // viaje iniciado (la venta en ruta lo exige)
+  const man0 = (await api('GET', `/api/driver/trips/${trip.id}/manifest`, { token: drv })).data, last = man0.trip.stops[man0.trip.stops.length - 1].ord, mid = man0.trip.stops[1].ord;
+  const free = (await api('GET', `/api/driver/trips/${trip.id}/free-seats?from=${mid}&to=${last}`, { token: drv })).data.seats.filter((s) => s.status === 'libre');
+  const pax = (i) => [{ seatId: free[i].id, cedula: util.makeCedula('17' + (2000000 + i)), nombres: 'Pasajero', apellidos: 'Ruta' + i, birth_date: '1990-05-05' }];
+  assert.equal((await api('POST', '/api/driver/sale', { token: drv, body: { tripId: trip.id, boarding_ord: last, to: last, passengers: pax(0) } })).status, 400, 'no se sube en el destino');
+  const s1 = await api('POST', '/api/driver/sale', { token: drv, body: { tripId: trip.id, boarding_ord: mid, to: last, passengers: pax(1) } });
+  assert.equal(s1.status, 201, JSON.stringify(s1.data));
+  const tk = db.prepare('SELECT from_ord, boarding_ord, status FROM tickets WHERE order_id=?').get(s1.data.id);
+  assert.deepEqual({ ...tk }, { from_ord: mid, boarding_ord: mid, status: 'ABORDADO' });
+  const man = (await api('GET', `/api/driver/trips/${trip.id}/manifest`, { token: drv })).data;
+  assert.ok(man.tickets.some((t) => t.boarded_at_stop === man0.trip.stops[1].city), 'el manifiesto muestra «Subió en»');
+  const html = await api('GET', `/api/manifest/${trip.id}`, { token: drv }); assert.match(html.data, /Subió en/);
+});
