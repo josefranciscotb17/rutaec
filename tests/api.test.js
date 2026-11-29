@@ -34,7 +34,7 @@ test('flujo completo: buscar → reservar → comprobante → aprobar → boleto
   const card = s.data.find(x => x.free_seats >= 3);
   const seats = (await api('GET', `/api/trips/${card.trip_id}/seats?from=${card.from_ord}&to=${card.to_ord}`)).data.seats.filter(x => x.status === 'libre').slice(0, 2);
   const tok = await login('cliente@rutaec.test');
-  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba' + i, email: `p${i}@example.com`, category: i ? 'MENOR' : 'ADULTO' });
+  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba' + i, email: `p${i}@example.com`, birth_date: i ? '2016-03-10' : '1990-03-10' });
   const o = await api('POST', '/api/orders', { token: tok, body: { tripId: card.trip_id, from: card.from_ord, to: card.to_ord, passengers: seats.map(mk) } });
   assert.equal(o.status, 201, JSON.stringify(o.data)); assert.equal(o.data.status, 'RESERVADO');
   const minor = o.data.tickets.find(t => t.category === 'MENOR'), adult = o.data.tickets.find(t => t.category === 'ADULTO');

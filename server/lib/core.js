@@ -67,13 +67,26 @@ function seatMap(tripId, a, b, mineOrderId) {
   };
 }
 
+const CONADIS_RE = /^\d{10}$/; // supuesto del equipo: 10 dígitos (confirmar el formato del carné)
+/** Categoría de ley calculada en el servidor (HU-41); el cliente ya no la elige. Si aplican varias, gana el mayor descuento (no se suman). */
+function resolveCategory(p, tripDate) {
+  const cfg = S.all(), opts = [['ADULTO', 0]];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(p.birth_date || '')) {
+    const [y, m, d] = p.birth_date.split('-').map(Number), [ty, tm, td] = String(tripDate).slice(0, 10).split('-').map(Number);
+    const age = ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+    if (age >= cfg.senior_age) opts.push(['TERCERA_EDAD', cfg.discount_senior_pct]);
+    if (age < 18) opts.push(['MENOR', cfg.discount_minor_pct]);
+  }
+  if (CONADIS_RE.test(String(p.conadis_number || '').trim()) && p.conadis_declared) opts.push(['DISCAPACIDAD', cfg.discount_disability_pct]);
+  return opts.sort((a, b) => b[1] - a[1])[0][0];
+}
 function upsertPassenger(p) {
   const ex = db.prepare('SELECT * FROM passengers WHERE cedula=?').get(p.cedula);
   if (ex) {
-    db.prepare("UPDATE passengers SET nombres=?, apellidos=?, email=COALESCE(NULLIF(?,''),email), phone=COALESCE(NULLIF(?,''),phone), category=? WHERE id=?").run(p.nombres, p.apellidos, p.email || '', p.phone || '', p.category, ex.id);
+    db.prepare("UPDATE passengers SET nombres=?, apellidos=?, email=COALESCE(NULLIF(?,''),email), phone=COALESCE(NULLIF(?,''),phone), category=?, birth_date=COALESCE(?,birth_date), conadis_number=COALESCE(NULLIF(?,''),conadis_number) WHERE id=?").run(p.nombres, p.apellidos, p.email || '', p.phone || '', p.category, p.birth_date || null, p.conadis_number || '', ex.id);
     return ex.id;
   }
-  return db.prepare('INSERT INTO passengers(cedula,nombres,apellidos,email,phone,category) VALUES(?,?,?,?,?,?)').run(p.cedula, p.nombres, p.apellidos, p.email || null, p.phone || null, p.category).lastInsertRowid;
+  return db.prepare('INSERT INTO passengers(cedula,nombres,apellidos,email,phone,category,birth_date,conadis_number) VALUES(?,?,?,?,?,?,?,?)').run(p.cedula, p.nombres, p.apellidos, p.email || null, p.phone || null, p.category, p.birth_date || null, p.conadis_number || null).lastInsertRowid;
 }
 
 /**
@@ -110,7 +123,10 @@ const createOrder = tx((o) => {
     seen.add(seat.id);
     const busy = db.prepare(`SELECT 1 FROM tickets WHERE trip_id=? AND seat_id=? AND status IN ${ACTIVE} AND from_ord < ? AND to_ord > ?`).get(trip.id, seat.id, b, a);
     if (busy) throw httpError(409, `El asiento ${seat.label} ya no está disponible`, 'SEAT_TAKEN');
-    const cat = CATEGORIES.includes(p.category) ? p.category : 'ADULTO';
+    if (p.birth_date && !/^\d{4}-\d{2}-\d{2}$/.test(p.birth_date)) throw httpError(400, 'Fecha de nacimiento inválida (AAAA-MM-DD)');
+    if (p.birth_date && p.birth_date > trip.date) throw httpError(400, 'La fecha de nacimiento no puede ser posterior al viaje');
+    if (p.conadis_number && !CONADIS_RE.test(String(p.conadis_number).trim())) throw httpError(400, 'N.º de carné CONADIS inválido (10 dígitos)');
+    const cat = resolveCategory(p, trip.date); // se ignora cualquier category enviada por el cliente
     const ced = String(p.cedula || '').trim();
     if (!validCedula(ced)) throw httpError(400, `Cédula inválida: ${ced || '(vacía)'}`, 'BAD_CEDULA');
     if (cedulas.has(ced)) throw httpError(400, 'Hay pasajeros con la misma cédula en esta compra');
@@ -195,4 +211,4 @@ function ordersWithTickets(where, params) {
   }
   return orders;
 }
-module.exports = { expireOrders, getTrip, stopAt, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
+module.exports = { resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
