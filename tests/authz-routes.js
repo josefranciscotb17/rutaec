@@ -12,3 +12,12 @@ function listRoutes() {
   return [...new Set(out)].sort();
 }
 module.exports = { listRoutes, ROLES: ['ANON', 'CLIENT', 'OFFICE', 'BUS', 'COOP_ADMIN', 'SUPERADMIN'] };
+
+/** Prueba una ruta con un token y dice si el rol pasa la autorización (todo lo que no sea 401 ni 403). */
+async function probe(api, route, token) {
+  const [method, raw] = route.split(' ');
+  const url = raw.replace(/:[a-zA-Z_]+/g, '999999');
+  const r = await api(method, url, { token, body: method === 'GET' ? undefined : {} });
+  return { status: r.status, allowed: r.status !== 401 && r.status !== 403 };
+}
+module.exports.probe = probe;

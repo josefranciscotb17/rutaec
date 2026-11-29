@@ -18,7 +18,8 @@
     "db:restore": "node scripts/db-restore.js",
     "test": "node --test",
     "postinstall": "node scripts/postinstall.js",
-    "docs:api": "node scripts/gen-api-doc.js"
+    "docs:api": "node scripts/gen-api-doc.js",
+    "test:authz-matrix": "node scripts/gen-authz-matrix.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
