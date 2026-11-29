@@ -49,3 +49,15 @@ test('genLayout: pasajeros desde el asiento 3 y baño resta 2 asientos (HU-37)',
   assert.equal(genLayout({ rows: 10, cols: 4 })[0].label, '3', 'compatibilidad con plantillas por filas');
   assert.throws(() => genLayout({ total_seats: 5 }), /entre 10 y 70/);
 });
+
+test('categoría calculada en el servidor y VIP con descuento (HU-41)', () => {
+  const { resolveCategory, priceTicket: pt } = require('../server/lib/core');
+  assert.equal(resolveCategory({ birth_date: '1961-11-24' }, '2026-11-24'), 'TERCERA_EDAD', 'cumple 65 el día del viaje');
+  assert.equal(resolveCategory({ birth_date: '1961-11-25' }, '2026-11-24'), 'ADULTO', 'cumple 65 un día después');
+  assert.equal(resolveCategory({ birth_date: '2010-01-01' }, '2026-11-24'), 'MENOR');
+  assert.equal(resolveCategory({ birth_date: '1990-01-01', conadis_number: '1712345678', conadis_declared: true }, '2026-11-24'), 'DISCAPACIDAD');
+  assert.equal(resolveCategory({ birth_date: '1990-01-01', conadis_number: '1712345678' }, '2026-11-24'), 'ADULTO', 'sin declaración no hay descuento');
+  assert.equal(resolveCategory({ category: 'TERCERA_EDAD' }, '2026-11-24'), 'ADULTO', 'se ignora la categoría enviada');
+  const pr = pt({ base: 1000, factorPct: 130, seasonPct: 0, category: 'TERCERA_EDAD', feeCents: 20 });
+  assert.equal(pr.base - pr.discount, 650, '$10,00 × 1,30 × 0,50 = $6,50'); assert.equal(pr.total, 670, 'la tasa no lleva descuento');
+});

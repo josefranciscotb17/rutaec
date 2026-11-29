@@ -90,6 +90,21 @@ router.get('/trips/:id/seats', (req, res) => {
   res.json({ seats: m.seats, floors: m.trip.floors, bathroom: !!m.trip.has_bathroom });
 });
 
+/** Cotización (HU-41): el servidor es la única autoridad de precio. No crea nada. */
+router.post('/quote', (req, res) => {
+  const b = req.body || {}, t = core.getTrip(+b.tripId); if (!t) throw httpError(404, 'Viaje no encontrado');
+  const a = +b.from, z = +b.to; if (!(z > a) || !core.stopAt(t, a) || !core.stopAt(t, z)) throw httpError(400, 'Tramo inválido');
+  const base = core.fareFor(t.frequency_id, a, z); if (base == null) throw httpError(400, 'No hay tarifa definida para ese tramo');
+  const sp = core.seasonPct(t.coop_id, t.date);
+  const seats = (Array.isArray(b.seats) ? b.seats : []).map((s) => {
+    const seat = db.prepare('SELECT s.id, s.label, st.factor_pct FROM bus_seats s JOIN seat_types st ON st.id=s.seat_type_id WHERE s.id=? AND s.bus_id=?').get(+s.seatId, t.bus_id);
+    if (!seat) throw httpError(400, 'Asiento inválido');
+    const category = core.resolveCategory(s, t.date), pr = core.priceTicket({ base, factorPct: seat.factor_pct, seasonPct: sp, category });
+    return { seatId: seat.id, label: seat.label, category, base_cents: pr.base, discount_cents: pr.discount, fee_cents: pr.fee, total_cents: pr.total };
+  });
+  res.json({ seats, total_cents: seats.reduce((s, x) => s + x.total_cents, 0) });
+});
+
 /** Verificación pública del QR (lo que abre la cámara de un celular) */
 function verify(code) {
   const pub = String(code || '').slice(0, 26), tag = String(code || '').slice(26);

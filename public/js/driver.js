@@ -156,11 +156,11 @@ function drForm() {
   if (!list.length) return paint(box, html`<p class="muted center">Toca un asiento libre.</p>`);
   const c = App.cfg;
   paint(box, html`<form data-submit="drSell">${list.map((s) => { const base = s.price_cents - c.terminal_fee_cents; return html`<div class="card flat"><b>Asiento ${s.label}</b><div class="frm mt"><div><label>Cédula</label><input name="cedula_${s.id}" maxlength="10" inputmode="numeric" pattern="\\d{10}" required></div><div><label>Nombres</label><input name="nombres_${s.id}" required></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required></div>
-    <div><label>Categoría</label><select name="category_${s.id}">${Object.entries(CAT).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></div><div><label>Precio (USD)</label><input name="price_${s.id}" type="number" step="0.05" min="${(base * c.driver_price_min_pct / 10000).toFixed(2)}" max="${(base * c.driver_price_max_pct / 10000).toFixed(2)}" value="${(base / 100).toFixed(2)}" required></div></div></div>`; })}
+    ${paxCatFields(s.id)}<div><label>Precio (USD)</label><input name="price_${s.id}" type="number" step="0.05" min="${(base * c.driver_price_min_pct / 10000).toFixed(2)}" max="${(base * c.driver_price_max_pct / 10000).toFixed(2)}" value="${(base / 100).toFixed(2)}" required></div></div></div>`; })}
     <button class="btn ok lg block mt">Cobrar en efectivo y emitir</button></form>`);
 }
 App.A.drSell = async (f) => {
-  const o = formObj(f), S = DR.sale, passengers = [...S.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], category: o['category_' + id], price_cents: Math.round(parseFloat(o['price_' + id]) * 100) }));
+  const o = formObj(f), S = DR.sale, passengers = [...S.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], ...paxCatData(o, id), price_cents: Math.round(parseFloat(o['price_' + id]) * 100) }));
   await guard($('button', f), async () => { const r = await api('/driver/sale', { method: 'POST', body: { tripId: DR.trip.id, from: S.from, to: S.to, passengers } }); toast(`Venta registrada: ${money(r.total_cents)}`, 'ok'); DR.sale = null; await loadMan(); drawConsole(); DR.tab = 'sell'; drawConsole(); });
 };
 

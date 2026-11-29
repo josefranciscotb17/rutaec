@@ -61,6 +61,9 @@ async function run({ force = false } = {}) {
 
     ins("INSERT INTO season_rules(coop_id,name,start_date,end_date,pct,active) VALUES(NULL,?,?,?,10,1)", 'Feriado de demostración (+10%)', addDays(T, 6), addDays(T, 9));
 
+    // HU-41: la categoría la calcula el servidor; el seed envía los datos que la producen
+    const paxCat = (cat) => cat === 'MENOR' ? { birth_date: addDays(T, -365 * 10) } : cat === 'TERCERA_EDAD' ? { birth_date: '1950-06-15' }
+      : cat === 'DISCAPACIDAD' ? { birth_date: '1985-03-20', conadis_number: String(1000000000 + Math.floor(rnd() * 8e9)), conadis_declared: true } : { birth_date: '1990-01-10' };
     /* ---- Usuarios globales y clientes ---- */
     const user = (email, nombres, apellidos, role, extra = {}) => ins('INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role,crew_position,coop_id,office_id,license,license_expires,perm_void) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
       email, extra.cedula || newCedula(), nombres, apellidos, extra.phone || '09' + String(Math.floor(rnd() * 1e8)).padStart(8, '0'), hash, role, extra.crew || null, extra.coop || null, extra.office || null, extra.license || null, extra.licExp || null, extra.void ? 1 : 0);
@@ -163,7 +166,7 @@ async function run({ force = false } = {}) {
 
     function mkPaid({ tripId, from, to, seatIds, key, buyer = null, channel = 'OFICINA', method = 'EFECTIVO', when = null }) {
       const trip = core.getTrip(tripId), ou = officeUser(key);
-      const passengers = seatIds.map(sid => { const n = pick(NOMBRES), a = pick(APELLIDOS), r = rnd(); return { seatId: sid, cedula: newCedula(), nombres: n, apellidos: a, email: `${asc(n.split(' ')[0])}.${asc(a.split(' ')[0])}${cedN}@example.com`, phone: '09' + String(Math.floor(rnd() * 1e8)).padStart(8, '0'), category: r < 0.8 ? 'ADULTO' : r < 0.88 ? 'MENOR' : r < 0.96 ? 'TERCERA_EDAD' : 'DISCAPACIDAD' }; });
+      const passengers = seatIds.map(sid => { const n = pick(NOMBRES), a = pick(APELLIDOS), r = rnd(); return { seatId: sid, cedula: newCedula(), nombres: n, apellidos: a, email: `${asc(n.split(' ')[0])}.${asc(a.split(' ')[0])}${cedN}@example.com`, phone: '09' + String(Math.floor(rnd() * 1e8)).padStart(8, '0'), ...paxCat(r < 0.8 ? 'ADULTO' : r < 0.88 ? 'MENOR' : r < 0.96 ? 'TERCERA_EDAD' : 'DISCAPACIDAD') }; });
       if (buyer && channel === 'WEB' && !db.prepare("SELECT 1 FROM tickets t JOIN passengers p ON p.id=t.passenger_id WHERE t.trip_id=? AND p.cedula=? AND t.status IN ('RESERVADO','VALIDO','ABORDADO','BAJO')").get(tripId, db.prepare('SELECT cedula FROM users WHERE id=?').get(buyer).cedula)) { const u = db.prepare('SELECT * FROM users WHERE id=?').get(buyer); passengers[0] = { ...passengers[0], cedula: u.cedula, nombres: u.nombres, apellidos: u.apellidos, email: u.email, phone: u.phone, category: 'ADULTO' }; }
       const oid = core.createOrder({ tripId, from, to, passengers, buyerId: buyer, channel: channel === 'WEB' ? 'OFICINA' : channel, officeId: channel === 'WEB' ? null : ou.office_id, sellerId: channel === 'WEB' ? null : ou.id, expiresMinutes: 5, allowStarted: true });
       const o = db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
@@ -211,7 +214,7 @@ async function run({ force = false } = {}) {
     if (tripA) {
       const mkOrder = (buyer, n, a, b) => {
         const u = db.prepare('SELECT * FROM users WHERE id=?').get(buyer), seats = freeSeats(tripA.id, a, b, n);
-        const ps = seats.map((sid, i) => i === 0 ? { seatId: sid, cedula: newCedula(), nombres: u.nombres, apellidos: u.apellidos, email: u.email, phone: u.phone, category: 'ADULTO' } : { seatId: sid, cedula: newCedula(), nombres: pick(NOMBRES), apellidos: pick(APELLIDOS), email: u.email, category: i === 1 ? 'MENOR' : 'ADULTO' });
+        const ps = seats.map((sid, i) => i === 0 ? { seatId: sid, cedula: newCedula(), nombres: u.nombres, apellidos: u.apellidos, email: u.email, phone: u.phone, category: 'ADULTO' } : { seatId: sid, cedula: newCedula(), nombres: pick(NOMBRES), apellidos: pick(APELLIDOS), email: u.email, ...paxCat(i === 1 ? 'MENOR' : 'ADULTO') });
         return core.createOrder({ tripId: tripA.id, from: a, to: b, passengers: ps, buyerId: buyer, channel: 'WEB', expiresMinutes: 60 });
       };
       // 1) Comprobante en revisión (el oficinista debe aprobar/rechazar)

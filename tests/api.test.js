@@ -34,7 +34,7 @@ test('flujo completo: buscar → reservar → comprobante → aprobar → boleto
   const card = s.data.find(x => x.free_seats >= 3);
   const seats = (await api('GET', `/api/trips/${card.trip_id}/seats?from=${card.from_ord}&to=${card.to_ord}`)).data.seats.filter(x => x.status === 'libre').slice(0, 2);
   const tok = await login('cliente@rutaec.test');
-  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba' + i, email: `p${i}@example.com`, category: i ? 'MENOR' : 'ADULTO' });
+  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba' + i, email: `p${i}@example.com`, birth_date: i ? '2016-03-10' : '1990-03-10' });
   const o = await api('POST', '/api/orders', { token: tok, body: { tripId: card.trip_id, from: card.from_ord, to: card.to_ord, passengers: seats.map(mk) } });
   assert.equal(o.status, 201, JSON.stringify(o.data)); assert.equal(o.data.status, 'RESERVADO');
   const minor = o.data.tickets.find(t => t.category === 'MENOR'), adult = o.data.tickets.find(t => t.category === 'ADULTO');
@@ -325,4 +325,20 @@ test('rutas destacadas con cupo fijado por el Administrador (HU-40)', async () =
   const cat = (await api('GET', '/api/catalog')).data;
   assert.ok(cat.featured.filter((x) => x.coop_id === cid).length === 2 && cat.featured.length >= 3, 'la portada muestra las destacadas (incluida la del seed)');
   assert.equal((await api('DELETE', `/api/coop/featured-routes/${fr[0].id}`, { token: g })).status, 200);
+});
+
+test('el servidor ignora la categoría enviada y cotiza igual que cobra (HU-41)', async () => {
+  const off = await login('oficina.andina@rutaec.test');
+  const date = util.addDays(util.today(), 5), t = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data[0];
+  const seats = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.filter((s) => s.status === 'libre').slice(0, 3);
+  const pax = [{ seatId: seats[0].id, cedula: util.makeCedula('170987654'), nombres: 'Rosa', apellidos: 'Mayor', birth_date: '1950-02-01' },
+    { seatId: seats[1].id, cedula: util.makeCedula('170987655'), nombres: 'Luis', apellidos: 'Adulto', birth_date: '1990-02-01', category: 'TERCERA_EDAD' }];
+  const q = await api('POST', '/api/quote', { body: { tripId: t.id, from: 0, to: t.stops.length - 1, seats: pax } });
+  assert.equal(q.status, 200); assert.deepEqual(q.data.seats.map((x) => x.category), ['TERCERA_EDAD', 'ADULTO']);
+  await api('POST', '/api/office/cash/open', { token: off, body: { opening_cents: 0 } });
+  const sale = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'EFECTIVO', passengers: pax } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  assert.deepEqual(sale.data.tickets.map((x) => x.category).sort(), ['ADULTO', 'TERCERA_EDAD']);
+  assert.equal(sale.data.total_cents, q.data.total_cents, 'lo cotizado es lo cobrado');
+  assert.equal((await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: 1, method: 'EFECTIVO', passengers: [{ ...pax[0], seatId: seats[2].id, cedula: util.makeCedula('170987656'), conadis_number: '12' }] } })).status, 400, 'carné con formato inválido');
 });
