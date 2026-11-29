@@ -48,13 +48,19 @@ function crud(path, table, cols, { order = 'id', extra, validate } = {}) {
 const need = (v, msg) => { if (v === undefined || v === null || String(v).trim() === '') throw httpError(400, msg); };
 
 /* ---------- Perfil de la cooperativa ---------- */
-router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,phone,email,address,logo,active FROM cooperatives WHERE id=?').get(coopId(req))));
+router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,secondary_color,phone,email,address,logo,whatsapp,facebook,instagram,tiktok,support_email,support_phone,active FROM cooperatives WHERE id=?').get(coopId(req))));
+const HEX = /^#[0-9a-fA-F]{6}$/, SOCIAL = ['whatsapp', 'facebook', 'instagram', 'tiktok', 'support_email', 'support_phone'];
 router.put('/coop/profile', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}, before = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(cid);
   if (b.email && !validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (b.ruc && !validRuc(b.ruc)) throw httpError(400, 'RUC inválido (13 dígitos terminados en 001)');
-  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, phone=?, email=?, address=? WHERE id=?')
-    .run(b.ruc ?? before.ruc, b.name || before.name, b.short_name ?? before.short_name, b.color || before.color, b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address, cid);
+  if (b.color && !HEX.test(b.color)) throw httpError(400, 'Color principal inválido (usa el formato #RRGGBB)');
+  if (b.secondary_color && !HEX.test(b.secondary_color)) throw httpError(400, 'Color secundario inválido (usa el formato #RRGGBB)');
+  if (b.support_email && !validEmail(b.support_email)) throw httpError(400, 'Correo de soporte inválido');
+  for (const k of SOCIAL) if (b[k] !== undefined) b[k] = String(b[k] || '').trim() || null;
+  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, secondary_color=?, phone=?, email=?, address=?, whatsapp=?, facebook=?, instagram=?, tiktok=?, support_email=?, support_phone=? WHERE id=?')
+    .run(b.ruc ?? before.ruc, b.name || before.name, b.short_name ?? before.short_name, b.color || before.color, b.secondary_color === undefined ? before.secondary_color : (b.secondary_color || null), b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address,
+      ...SOCIAL.map((k) => (b[k] === undefined ? before[k] : b[k])), cid);
   audit(req, 'update', 'cooperatives', cid, before, b);
   res.json({ ok: true });
 });
