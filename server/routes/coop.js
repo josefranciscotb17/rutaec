@@ -8,7 +8,7 @@ const docs = require('../lib/docs');
 const { requireRole, coopId } = require('../lib/auth');
 const { notify, audit } = require('../lib/notify');
 const { generateRotation, findConflicts } = require('../lib/rotation');
-const { imageUpload, saveImage } = require('../lib/upload');
+const { imageUpload, imagesUpload, saveImage } = require('../lib/upload');
 const { nowLocal, today, addDays, httpError, constraintKind, validCedula, validEmail, validPlate, validRuc, randCode, money, dow } = require('../lib/util');
 
 const read = requireRole('COOP_ADMIN');
@@ -48,13 +48,19 @@ function crud(path, table, cols, { order = 'id', extra, validate } = {}) {
 const need = (v, msg) => { if (v === undefined || v === null || String(v).trim() === '') throw httpError(400, msg); };
 
 /* ---------- Perfil de la cooperativa ---------- */
-router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,phone,email,address,logo,active FROM cooperatives WHERE id=?').get(coopId(req))));
+router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,secondary_color,phone,email,address,logo,whatsapp,facebook,instagram,tiktok,support_email,support_phone,active FROM cooperatives WHERE id=?').get(coopId(req))));
+const HEX = /^#[0-9a-fA-F]{6}$/, SOCIAL = ['whatsapp', 'facebook', 'instagram', 'tiktok', 'support_email', 'support_phone'];
 router.put('/coop/profile', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}, before = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(cid);
   if (b.email && !validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (b.ruc && !validRuc(b.ruc)) throw httpError(400, 'RUC inválido (13 dígitos terminados en 001)');
-  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, phone=?, email=?, address=? WHERE id=?')
-    .run(b.ruc ?? before.ruc, b.name || before.name, b.short_name ?? before.short_name, b.color || before.color, b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address, cid);
+  if (b.color && !HEX.test(b.color)) throw httpError(400, 'Color principal inválido (usa el formato #RRGGBB)');
+  if (b.secondary_color && !HEX.test(b.secondary_color)) throw httpError(400, 'Color secundario inválido (usa el formato #RRGGBB)');
+  if (b.support_email && !validEmail(b.support_email)) throw httpError(400, 'Correo de soporte inválido');
+  for (const k of SOCIAL) if (b[k] !== undefined) b[k] = String(b[k] || '').trim() || null;
+  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, secondary_color=?, phone=?, email=?, address=?, whatsapp=?, facebook=?, instagram=?, tiktok=?, support_email=?, support_phone=? WHERE id=?')
+    .run(b.ruc ?? before.ruc, b.name || before.name, b.short_name ?? before.short_name, b.color || before.color, b.secondary_color === undefined ? before.secondary_color : (b.secondary_color || null), b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address,
+      ...SOCIAL.map((k) => (b[k] === undefined ? before[k] : b[k])), cid);
   audit(req, 'update', 'cooperatives', cid, before, b);
   res.json({ ok: true });
 });
@@ -224,6 +230,35 @@ router.delete('/coop/buses/:id', write, fkGuard((req, res) => {
 }));
 router.post('/coop/buses/:id/photo', write, imageUpload, (req, res) => {
   const b = own('buses', req.params.id, coopId(req)), url = saveImage(req.file); db.prepare('UPDATE buses SET photo=? WHERE id=?').run(url, b.id); res.json({ photo: url });
+});
+/* Galería del bus (HU-38): hasta 6 fotos; la primera queda como portada (buses.photo) */
+const MAX_PHOTOS = 6;
+router.get('/coop/buses/:id/photos', read, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req));
+  res.json(db.prepare('SELECT id,url,ord FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(b.id));
+});
+router.post('/coop/buses/:id/photos', write, imagesUpload, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req)), files = Array.isArray(req.files) ? req.files : [];
+  if (!files.length) throw httpError(400, 'Adjunta al menos una foto');
+  const n = db.prepare('SELECT COUNT(*) n FROM bus_photos WHERE bus_id=?').get(b.id).n;
+  if (n + files.length > MAX_PHOTOS) throw httpError(400, `Máximo ${MAX_PHOTOS} fotos por bus (ya tiene ${n})`);
+  const urls = files.map(saveImage);
+  tx(() => {
+    urls.forEach((url, i) => db.prepare('INSERT INTO bus_photos(bus_id,url,ord) VALUES(?,?,?)').run(b.id, url, n + i));
+    if (!b.photo) db.prepare('UPDATE buses SET photo=? WHERE id=?').run(urls[0], b.id);
+  })();
+  audit(req, 'create', 'bus_photos', b.id, null, { count: urls.length });
+  res.status(201).json(db.prepare('SELECT id,url,ord FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(b.id));
+});
+router.delete('/coop/buses/:id/photos/:pid', write, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req));
+  const p = db.prepare('SELECT * FROM bus_photos WHERE id=? AND bus_id=?').get(+req.params.pid, b.id); if (!p) throw httpError(404, 'Foto no encontrada');
+  tx(() => {
+    db.prepare('DELETE FROM bus_photos WHERE id=?').run(p.id);
+    if (b.photo === p.url) { const next = db.prepare('SELECT url FROM bus_photos WHERE bus_id=? ORDER BY ord,id LIMIT 1').get(b.id); db.prepare('UPDATE buses SET photo=? WHERE id=?').run(next ? next.url : null, b.id); }
+  })();
+  audit(req, 'delete', 'bus_photos', p.id);
+  res.json({ ok: true });
 });
 router.get('/coop/buses/:id/seats', read, (req, res) => {
   const b = own('buses', req.params.id, coopId(req));

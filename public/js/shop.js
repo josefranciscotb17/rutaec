@@ -87,7 +87,11 @@ async function drawTrip() {
   paint(view(), html`<a href="javascript:history.back()" class="small" data-act="back">◀ Volver a resultados</a>
     <div class="steps mt"><span class="${Sel.step === 1 ? 'on' : 'done'}">1 · Asientos</span><span class="${Sel.step === 2 ? 'on' : ''}">2 · Pasajeros</span><span>3 · Pago</span><span>4 · Boleto</span></div>
     <div class="card mb"><div class="row spread"><div class="route"><div>${a.city}<small>${a.terminal}</small></div><span>→</span><div>${b.city}<small>${b.terminal}</small></div></div>
-    <div class="right"><b style="color:${t.coop_color}">${t.coop_name}</b><div class="small muted">${fdt(addMin(t.depart_at, a.minutes))} · Bus ${t.bus_number} (${t.plate})</div></div></div></div>
+    <div class="right"><b style="color:${t.coop_color}">${t.coop_name}</b><div class="small muted">${fdt(addMin(t.depart_at, a.minutes))} · Bus ${t.bus_number} (${t.plate})</div></div></div>
+    <details class="mt busmore" style="border-left:4px solid ${t.coop_color2 || t.coop_color};padding-left:10px"><summary>Mostrar más del bus</summary>
+      ${t.photos && t.photos.length ? html`<div class="row mt" style="gap:8px;overflow-x:auto;flex-wrap:nowrap">${t.photos.map((u, i) => html`<img src="${u}" alt="Foto ${i + 1} del bus" style="height:120px;border-radius:10px;flex:none">`)}</div>` : html`<p class="small muted">La cooperativa aún no subió fotos de este bus.</p>`}
+      <p class="small mt">${t.chassis_brand || ''} ${t.body_brand || ''} ${t.model || ''} · ${t.floors} piso(s) · ${t.capacity} asientos${t.has_bathroom ? ' · con baño 🚻' : ' · sin baño'}</p>
+      <div>${(t.amenities || []).map((x) => html`<span class="chip gray">${x}</span> `)}</div></details></div>
     <div id="stepBody"></div>`);
   Sel.step === 1 ? drawStep1(max) : drawStep2();
 }

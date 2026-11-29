@@ -74,6 +74,8 @@ function card(t, a, b, dep, arr, base, sm, free, types = []) {
 router.get('/trips/:id', (req, res) => {
   const t = core.getTrip(+req.params.id); if (!t) throw httpError(404, 'Viaje no encontrado');
   t.amenities = JSON.parse(t.amenities || '[]');
+  t.photos = db.prepare('SELECT url FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(t.bus_id).map((p) => p.url); // galería (HU-38)
+  if (!t.photos.length && t.photo) t.photos = [t.photo];
   const { driver_id, assistant_id, ...pub } = t;
   res.json(pub);
 });

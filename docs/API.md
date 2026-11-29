@@ -103,6 +103,9 @@
 | `PUT` | `/api/coop/buses/:id` | Cooperativa |
 | `DELETE` | `/api/coop/buses/:id` | Cooperativa |
 | `POST` | `/api/coop/buses/:id/photo` | Cooperativa |
+| `GET` | `/api/coop/buses/:id/photos` | Cooperativa |
+| `POST` | `/api/coop/buses/:id/photos` | Cooperativa |
+| `DELETE` | `/api/coop/buses/:id/photos/:pid` | Cooperativa |
 | `GET` | `/api/coop/buses/:id/seats` | Cooperativa |
 | `PUT` | `/api/coop/buses/:id/seats` | Cooperativa |
 | `GET` | `/api/coop/frequencies` | Cooperativa |

@@ -236,3 +236,24 @@ test('asientos: tipo por asiento, baño y sin renumerar con boletos vendidos (HU
   cur[cur.length - 1].kind = 'VIP';
   assert.equal((await api('PUT', `/api/coop/buses/${sold.bus_id}/seats`, { token: g, body: { seats: cur } })).status, 200, 'cambiar el tipo sí se permite');
 });
+
+test('perfil con color secundario y galería de hasta 6 fotos (HU-38)', async () => {
+  const g = await login('gerente.andina@rutaec.test');
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { secondary_color: 'rojo' } })).status, 400);
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { secondary_color: '#FFAA00', instagram: 'https://instagram.com/andina' } })).status, 200);
+  const pr = (await api('GET', '/api/coop/profile', { token: g })).data;
+  assert.equal(pr.secondary_color, '#FFAA00'); assert.equal(pr.instagram, 'https://instagram.com/andina');
+  const bus = (await api('GET', '/api/coop/buses', { token: g })).data[0];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const form = (n) => { const fd = new FormData(); for (let i = 0; i < n; i++) fd.append('photos', new Blob([png], { type: 'image/png' }), `f${i}.png`); return fd; };
+  assert.equal((await api('POST', `/api/coop/buses/${bus.id}/photos`, { token: g, form: form(7) })).status, 400, 'más de 6 en un envío');
+  const up = await api('POST', `/api/coop/buses/${bus.id}/photos`, { token: g, form: form(3) });
+  assert.equal(up.status, 201, JSON.stringify(up.data)); assert.equal(up.data.length, 3);
+  assert.equal((await api('POST', `/api/coop/buses/${bus.id}/photos`, { token: g, form: form(4) })).status, 400, '3 + 4 supera el máximo');
+  const trip = db.prepare("SELECT id FROM trips WHERE bus_id=? AND status='PROGRAMADO' LIMIT 1").get(bus.id);
+  const pub = (await api('GET', `/api/trips/${trip.id}`)).data;
+  assert.equal(pub.photos.length, 3); assert.equal(pub.coop_color2, '#FFAA00');
+  assert.equal((await api('DELETE', `/api/coop/buses/${bus.id}/photos/${up.data[0].id}`, { token: g })).status, 200);
+  const g2 = await login('gerente.costaazul@rutaec.test');
+  assert.equal((await api('GET', `/api/coop/buses/${bus.id}/photos`, { token: g2 })).status, 404, 'otra cooperativa no ve la galería');
+});
