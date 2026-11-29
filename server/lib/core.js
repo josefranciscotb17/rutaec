@@ -22,7 +22,7 @@ function expireOrders() {
 
 function getTrip(id) {
   const t = db.prepare(`SELECT t.*, f.coop_id, f.depart_time, f.duration_min, f.kind, f.origin_terminal_id, f.dest_terminal_id, f.id AS freq_id,
-      b.number AS bus_number, b.plate, b.floors, b.chassis_brand, b.body_brand, b.model, b.color AS bus_color, b.amenities, b.photo, b.capacity,
+      b.number AS bus_number, b.plate, b.floors, b.chassis_brand, b.body_brand, b.model, b.color AS bus_color, b.amenities, b.photo, b.capacity, b.has_bathroom,
       c.name AS coop_name, c.short_name AS coop_short, c.color AS coop_color
     FROM trips t JOIN frequencies f ON f.id=t.frequency_id JOIN buses b ON b.id=t.bus_id JOIN cooperatives c ON c.id=f.coop_id WHERE t.id=?`).get(id);
   if (!t) return null;
@@ -59,7 +59,7 @@ function seatMap(tripId, a, b, mineOrderId) {
       const t = tm.get(s.id);
       const status = !s.sellable ? 'bloqueado' : t ? (t.status === 'RESERVADO' ? (mineOrderId && t.order_id === mineOrderId ? 'mio' : 'reservado') : 'ocupado') : 'libre';
       const price = base == null ? null : priceTicket({ base, factorPct: s.factor_pct, seasonPct: sp }).base + fee;
-      return { id: s.id, label: s.label, floor: s.floor, row: s.row, col: s.col, type: s.type_name, factor_pct: s.factor_pct, status, price_cents: price, sellable: s.sellable };
+      return { id: s.id, label: s.label, floor: s.floor, row: s.row, col: s.col, type: s.type_name, kind: s.kind, factor_pct: s.factor_pct, status, price_cents: price, sellable: s.sellable };
     }),
   };
 }

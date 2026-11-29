@@ -213,3 +213,26 @@ test('ventanilla global: el oficinista vende y valida pagos de todas las coopera
   assert.deepEqual({ ...olga }, { role: 'OFFICE', coop_id: null, perm_void: 1 });
   assert.equal((await api('POST', '/api/coop/users', { token: g, body: { nombres: 'X', apellidos: 'Y', email: 'x.of@t.ec', role: 'OFFICE' } })).status, 400, 'la cooperativa ya no crea oficinistas');
 });
+
+test('asientos: tipo por asiento, baño y sin renumerar con boletos vendidos (HU-37)', async () => {
+  const g = await login('gerente.andina@rutaec.test');
+  const gen = await api('POST', '/api/coop/seat-templates/generate', { token: g, body: { total_seats: 40, cols: 4, has_bathroom: true } });
+  assert.equal(gen.data.layout.length, 38);
+  const tpl = await api('POST', '/api/coop/seat-templates', { token: g, body: { name: 'Prueba 40 con baño', layout: gen.data.layout, has_bathroom: 1 } });
+  assert.equal(tpl.status, 201, JSON.stringify(tpl.data));
+  const group = (await api('GET', '/api/coop/bus-groups', { token: g })).data[0];
+  const bus = await api('POST', '/api/coop/buses', { token: g, body: { number: '940', plate: 'PBA-9401', group_id: group.id, chassis_brand: 'Hino', body_brand: 'Picosa', year: 2022, template_id: tpl.data.id } });
+  assert.equal(bus.status, 201, JSON.stringify(bus.data));
+  const b = db.prepare('SELECT capacity, has_bathroom FROM buses WHERE id=?').get(bus.data.id);
+  assert.deepEqual({ ...b }, { capacity: 38, has_bathroom: 1 });
+  const seats = (await api('GET', `/api/coop/buses/${bus.data.id}/seats`, { token: g })).data;
+  seats[0].kind = 'DISCAPACIDAD'; seats[1].kind = 'BLOQUEADO';
+  assert.equal((await api('PUT', `/api/coop/buses/${bus.data.id}/seats`, { token: g, body: { seats } })).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM bus_seats WHERE bus_id=? AND sellable=1').get(bus.data.id).n, 37);
+  // un bus con boletos vendidos no se renumera
+  const sold = db.prepare("SELECT s.bus_id FROM tickets t JOIN bus_seats s ON s.id=t.seat_id JOIN buses b ON b.id=s.bus_id WHERE b.coop_id=1 AND t.status='VALIDO' LIMIT 1").get();
+  const cur = (await api('GET', `/api/coop/buses/${sold.bus_id}/seats`, { token: g })).data;
+  assert.equal((await api('PUT', `/api/coop/buses/${sold.bus_id}/seats`, { token: g, body: { seats: cur.slice(1) } })).status, 409);
+  cur[cur.length - 1].kind = 'VIP';
+  assert.equal((await api('PUT', `/api/coop/buses/${sold.bus_id}/seats`, { token: g, body: { seats: cur } })).status, 200, 'cambiar el tipo sí se permite');
+});

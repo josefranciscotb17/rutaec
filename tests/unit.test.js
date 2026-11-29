@@ -38,3 +38,14 @@ test('tarifas proporcionales a km', () => {
   const f = autoFares([{ km: 0 }, { km: 100 }, { km: 200 }], 1000);
   assert.deepEqual(f.map(x => x.price_cents), [500, 1000, 500]);
 });
+test('genLayout: pasajeros desde el asiento 3 y baño resta 2 asientos (HU-37)', () => {
+  const { genLayout } = require('../server/routes/coop');
+  const conBano = genLayout({ total_seats: 40, cols: 4, has_bathroom: true });
+  assert.equal(conBano.length, 38);
+  assert.equal(conBano[0].label, '3');
+  assert.equal(conBano[conBano.length - 1].label, '40');
+  assert.equal(new Set(conBano.map((s) => s.label)).size, 38, 'etiquetas únicas');
+  assert.equal(genLayout({ total_seats: 40, cols: 4 }).length, 40);
+  assert.equal(genLayout({ rows: 10, cols: 4 })[0].label, '3', 'compatibilidad con plantillas por filas');
+  assert.throws(() => genLayout({ total_seats: 5 }), /entre 10 y 70/);
+});

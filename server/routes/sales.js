@@ -206,7 +206,7 @@ router.get('/office/trips', ...office, (req, res) => {
 });
 router.get('/office/trips/:id/seats', ...office, (req, res) => {
   const t = core.getTrip(+req.params.id); if (!t || !inScope(req.user, t.coop_id)) throw httpError(404, 'Viaje no encontrado');
-  const m = core.seatMap(t.id, +req.query.from, +req.query.to); res.json({ seats: m.seats, floors: t.floors });
+  const m = core.seatMap(t.id, +req.query.from, +req.query.to); res.json({ seats: m.seats, floors: t.floors, bathroom: !!t.has_bathroom });
 });
 
 router.post('/office/sale', ...office, (req, res) => {
