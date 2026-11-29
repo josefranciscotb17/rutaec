@@ -29,6 +29,8 @@ La base de datos garantiza la coherencia (migración `002_roles.sql`):
 | Escanear boletos (abordaje) y vender en ruta | — | — | ✅ | — | — |
 | Iniciar y finalizar viajes | — | — | Solo chofer | — | — |
 | Administrar flota, frecuencias y hojas de ruta | — | — | — | ✅ (su cooperativa) | — |
+| Editar color, logo, contacto y redes de la cooperativa | — | — | — | ✅ | ✅ |
+| Cambiar la razón social o el RUC de una cooperativa | — | — | — | — | ✅ |
 | Administrar cooperativas, usuarios (incluidos los oficinistas) y ajustes del sitio | — | — | — | — | ✅ |
 | Consultar la bitácora de auditoría | — | — | — | Su cooperativa | ✅ |
 
