@@ -67,7 +67,7 @@ total = round(T_ANT × f / 100 × (100 + s) / 100) − descuento + tasa
 ```
 
 - `T_ANT`: tarifa oficial del tramo (`fares.price_cents`; `fares.ant_reference` guarda la resolución tarifaria).
-- `f`: `seat_types.factor_pct` (Normal 100, VIP 130). `s`: ajuste de temporada (0 si no hay temporada activa).
+- `f`: `seat_types.factor_pct` (Normal 100, VIP 130). `s`: ajuste de temporada; las temporadas se retiraron en la v0.6.0 (HU-50), así que vale 0.
 - `descuento`: 50 % para menores de 18, tercera edad (65 años o más el día del viaje) y discapacidad (carné CONADIS de 10 dígitos con declaración). Si aplican varias, gana la mayor; no se suman. **El descuento no se aplica sobre la tasa de terminal.**
 - La categoría la calcula el servidor con `resolveCategory` a partir de la fecha de nacimiento y el carné; el cliente ya no la elige.
 

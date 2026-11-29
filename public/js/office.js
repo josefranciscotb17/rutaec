@@ -1,8 +1,6 @@
 /* Oficinista: panel, punto de venta, validación de pagos, órdenes, caja y salidas */
 'use strict';
 const OFF = ['OFFICE', 'COOP_ADMIN'];
-const pw = () => (App.user.office && App.user.office.printer_width) || 80;
-const autoPrint = () => !App.user.office || App.user.office.auto_print;
 /* Ventanilla global (HU-48): el oficinista ve todas las cooperativas y puede filtrar por una */
 const isGlobal = () => App.user.role === 'OFFICE';
 const coopChip = (t) => (t.coop_name ? html`<span class="chip" style="background:${t.coop_color || 'var(--primary)'};color:#fff">${t.coop_name}</span>` : '');
@@ -79,9 +77,9 @@ function posForm() {
     <div class="frm mt"><div><label>Cédula</label><input name="cedula_${s.id}" inputmode="numeric" maxlength="10" pattern="\\d{10}" required data-change="posLookup" data-sid="${s.id}"></div><div><label>Nombres</label><input name="nombres_${s.id}" required></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required></div>
     ${paxCatFields(s.id, 'posCat')}<div><label>Correo (opcional)</label><input type="email" name="email_${s.id}"></div><div><label>Celular</label><input name="phone_${s.id}"></div></div></div>`)}
     <div class="row spread"><b>Total</b><b style="font-size:1.6rem" id="posTotal"></b></div>
-    <div class="frm mt"><div><label>Forma de pago</label><select name="method" data-change="posMethod"><option>EFECTIVO</option><option>TRANSFERENCIA</option><option>DEPOSITO</option><option>TARJETA</option></select></div>
+    <div class="frm mt"><div><label>Forma de pago</label><select name="method" data-change="posMethod"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option><option value="DEPOSITO">Depósito</option></select></div>
     <div id="cashBox"><label>Efectivo recibido</label><input name="received" type="number" step="0.01" min="0" data-input="posChange"><div class="small" id="posChange"></div></div>
-    <div id="refBox" class="hide"><label>N.º de referencia / autorización</label><input name="reference"></div></div>
+    <div id="refBox" class="hide"><label>N.º de referencia de la transferencia o depósito</label><input name="reference"></div></div>
     ${POS.session ? '' : html`<div class="alert warn mt">Tu caja está cerrada. <a href="#/office/cash">Ábrela</a> para cobrar en efectivo.</div>`}
     <button class="btn ok lg block mt">Cobrar y emitir boletos</button></form>`);
   posTotal();
@@ -112,10 +110,10 @@ App.A.posSell = async (f) => {
 function saleDone(r) {
   modal('Venta registrada', html`<div class="center"><div style="font-size:3rem">✅</div><h2>${money(r.total_cents)}</h2><p>Orden <b>${r.code}</b> · ${r.tickets.length} boleto(s)</p>${r.change_cents ? html`<div class="alert warn" style="font-size:1.3rem">Cambio: <b>${money(r.change_cents)}</b></div>` : ''}
     <div class="row" style="justify-content:center"><button class="btn lg" data-act="prOrder" data-id="${r.id}">🖨️ Imprimir boletos</button><button class="btn sec" data-act="orderPdf" data-id="${r.id}">PDF A5</button><button class="btn ghost" data-act="closeModal">Nueva venta</button></div></div>`, { onclose: () => posDraw() });
-  if (autoPrint()) openPrint(`/orders/${r.id}/print`, `&w=${pw()}&auto=1`);
+  openPrint(`/orders/${r.id}/print`); // boletos en PDF A5 (HU-50)
 }
-App.A.prOrder = (el) => openPrint(`/orders/${el.dataset.id}/print`, `&w=${pw()}&auto=1`);
-App.A.prTicket = (el) => openPrint(`/tickets/${el.dataset.id}/print`, `&w=${pw()}&auto=1&reprint=${el.dataset.re || 0}`);
+App.A.prOrder = (el) => openPrint(`/orders/${el.dataset.id}/print`);
+App.A.prTicket = (el) => openPrint(`/tickets/${el.dataset.id}/print`, `&reprint=${el.dataset.re || 0}`);
 
 /* ---------- Validación de pagos ---------- */
 route('/office/payments', async () => { await drawPayments(); every(drawPayments, 20000); }, OFF);

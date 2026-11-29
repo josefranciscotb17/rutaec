@@ -59,13 +59,12 @@ function ticketCard(t) {
     <div class="grid g2 mt small"><div><span class="muted">Pasajero</span><br><b>${t.nombres} ${t.apellidos}</b><br>${t.cedula_masked}</div><div><span class="muted">Asiento</span><br><b>${t.seat_label}</b> · ${t.seat_type}<br>Bus ${t.bus_number} ${t.platform ? '· Andén ' + t.platform : ''}</div>
     <div><span class="muted">Boleto N.º</span><br><span class="mono">${t.number}</span></div><div><span class="muted">Total</span><br><b>${money(t.total_cents)}</b> · ${CAT[t.category]}</div></div>
     <div class="row mt noprint"><button class="btn sm" data-act="bigQr" data-id="${t.id}" ${active ? '' : raw('disabled')}>Pantalla completa</button><button class="btn sm sec" data-act="tkPdf" data-id="${t.id}">PDF</button><button class="btn sm sec" data-act="dlQr" data-id="${t.id}">Guardar QR</button>
-    ${['ABORDADO', 'BAJO'].includes(t.status) ? html`<button class="btn sm ghost" data-act="rate" data-trip="${t.trip_id}">Calificar viaje</button>` : ''}</div></div></div>
+</div></div></div>
     <div class="qr">${active ? html`<img data-src="/tickets/${t.id}/qr.png" alt="Código QR del boleto" width="180" height="180"><div class="mono small" style="letter-spacing:2px">${t.short_code}</div><div class="small muted">Código manual</div>` : html`<div class="muted">QR no disponible<br>(${STATUS[t.status] ? STATUS[t.status][1] : t.status})</div>`}</div></div>`;
 }
 App.A.tkPdf = (el) => openFile(`/tickets/${el.dataset.id}/pdf`);
 App.A.dlQr = async (el) => { const u = await blobUrl(`/tickets/${el.dataset.id}/qr.png`); const a = document.createElement('a'); a.href = u; a.download = `boleto-qr-${el.dataset.id}.png`; a.click(); };
 App.A.bigQr = (el) => { modal('Muestra este código al abordar', html`<div class="center"><img data-src="/tickets/${el.dataset.id}/qr.png" alt="QR" style="width:min(80vw,380px);height:auto"><p class="small muted">Sube el brillo de tu pantalla. No compartas este código: es de un solo uso.</p></div>`); };
-App.A.rate = async (el) => { const stars = await promptBox('Calificar viaje', 'Estrellas (1 a 5)', { type: 'number', value: '5', okLabel: 'Enviar' }); if (!stars) return; try { await api(`/trips/${el.dataset.trip}/rating`, { method: 'POST', body: { stars: +stars } }); toast('¡Gracias por tu calificación!', 'ok'); } catch (e) { toast(e.message, 'err'); } };
 
 /* ---------- Perfil ---------- */
 route('/profile', async () => {

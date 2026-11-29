@@ -35,7 +35,8 @@ function getTrip(id) {
 const stopAt = (trip, ord) => trip.stops.find(s => s.ord === ord);
 const departAtStop = (trip, ord) => addMinutes(trip.depart_at, stopAt(trip, ord).minutes);
 function fareFor(freqId, a, b) { const r = db.prepare('SELECT price_cents FROM fares WHERE frequency_id=? AND from_ord=? AND to_ord=?').get(freqId, a, b); return r ? r.price_cents : null; }
-function seasonPct(coopId, date) { return db.prepare('SELECT COALESCE(SUM(pct),0) p FROM season_rules WHERE active=1 AND (coop_id IS NULL OR coop_id=?) AND ? BETWEEN start_date AND end_date').get(coopId, date).p; }
+/** Temporadas y recargos retirados en la v0.6.0 (HU-50, no están en el enunciado): el ajuste es siempre 0. */
+function seasonPct() { return 0; }
 
 /** Precio de un boleto en centavos. Descuento sobre la tarifa (no sobre tasas). */
 function priceTicket({ base, factorPct, seasonPct: sp = 0, category = 'ADULTO', feeCents }) {

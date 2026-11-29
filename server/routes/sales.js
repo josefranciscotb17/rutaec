@@ -167,13 +167,14 @@ router.get('/orders/:id/pdf', requireAuth, async (req, res) => {
 });
 async function printTickets(req, res, ids) {
   const tickets = ids.map(core.ticketFull);
-  const width = +req.query.w === 58 ? 58 : 80, reprint = req.query.reprint === '1';
-  let copy = 1;
+  const reprint = req.query.reprint === '1';
   for (const t of tickets) {
-    copy = db.prepare("SELECT COUNT(*)+1 n FROM print_jobs WHERE ticket_id=? AND doc_type='BOLETO'").get(t.id).n;
+    const copy = db.prepare("SELECT COUNT(*)+1 n FROM print_jobs WHERE ticket_id=? AND doc_type='BOLETO'").get(t.id).n;
     db.prepare('INSERT INTO print_jobs(ticket_id,order_id,doc_type,user_id,copy_n,reason,created_at) VALUES(?,?,?,?,?,?,?)').run(t.id, t.order_id, 'BOLETO', req.user.id, copy, req.query.reason || (reprint ? 'Reimpresión' : null), nowLocal());
   }
-  res.type('html').send(await docs.thermalHtml(tickets, base(req), { width, auto: req.query.auto === '1', copy, reprint: reprint || copy > 1 }));
+  // Impresión térmica 58/80 mm retirada en la v0.6.0 (HU-50): la ventanilla imprime el mismo boleto PDF A5 que recibe el cliente
+  res.type('application/pdf'); res.setHeader('Content-Disposition', 'inline; filename="boletos.pdf"');
+  await docs.ticketPdf(tickets, base(req), res);
 }
 const office = [requireAuth, requireRole('OFFICE', 'COOP_ADMIN')];
 router.get('/tickets/:id/print', ...office, async (req, res) => { const t = ticketAccess(req, req.params.id); await printTickets(req, res, [t.id]); });
@@ -182,17 +183,10 @@ router.get('/orders/:id/print', ...office, async (req, res) => {
   await printTickets(req, res, db.prepare("SELECT id FROM tickets WHERE order_id=? AND status IN ('VALIDO','ABORDADO')").all(o.id).map(r => r.id));
 });
 
-/* ---------------- Notificaciones y calificaciones ---------------- */
+/* ---------------- Notificaciones ---------------- */
 router.get('/notifications', requireAuth, (req, res) => res.json(db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100').all(req.user.id)));
 router.post('/notifications/read', requireAuth, (req, res) => { db.prepare('UPDATE notifications SET read=1 WHERE user_id=?').run(req.user.id); res.json({ ok: true }); });
-router.post('/trips/:id/rating', requireAuth, (req, res) => {
-  const { stars, comment } = req.body || {};
-  const ok = db.prepare("SELECT 1 FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.buyer_id=? AND t.trip_id=? AND t.status IN ('ABORDADO','BAJO')").get(req.user.id, +req.params.id);
-  if (!ok) throw httpError(403, 'Solo puedes calificar viajes en los que abordaste');
-  if (!(stars >= 1 && stars <= 5)) throw httpError(400, 'Calificación inválida');
-  db.prepare('INSERT OR REPLACE INTO ratings(trip_id,user_id,stars,comment,created_at) VALUES(?,?,?,?,?)').run(+req.params.id, req.user.id, stars, comment || null, nowLocal());
-  res.json({ ok: true });
-});
+// Calificación de viajes: retirada en la v0.6.0 (HU-50, no está en el enunciado). La tabla ratings se conserva.
 
 /* ---------------- Oficinista ---------------- */
 function openSession(user) { return db.prepare('SELECT * FROM cash_sessions WHERE user_id=? AND closed_at IS NULL').get(user.id); }
@@ -211,11 +205,12 @@ router.get('/office/trips/:id/seats', ...office, (req, res) => {
 
 router.post('/office/sale', ...office, (req, res) => {
   const b = req.body || {};
-  const method = ['EFECTIVO', 'TRANSFERENCIA', 'DEPOSITO', 'TARJETA'].includes(b.method) ? b.method : 'EFECTIVO';
+  if (b.method === 'TARJETA') throw httpError(400, 'El pago con tarjeta no está disponible: usa efectivo, transferencia o depósito', 'METHOD_DISABLED'); // HU-50: fuera del enunciado
+  const method = ['EFECTIVO', 'TRANSFERENCIA', 'DEPOSITO'].includes(b.method) ? b.method : 'EFECTIVO';
   const trip = core.getTrip(+b.tripId); if (!trip || !inScope(req.user, trip.coop_id)) throw httpError(404, 'Viaje no encontrado');
   const sess = openSession(req.user);
   if (method === 'EFECTIVO' && !sess) throw httpError(409, 'Abre tu caja antes de cobrar en efectivo', 'CASH_CLOSED');
-  if (['TRANSFERENCIA', 'DEPOSITO', 'TARJETA'].includes(method) && !String(b.reference || '').trim()) throw httpError(400, 'Ingresa el número de referencia / autorización');
+  if (['TRANSFERENCIA', 'DEPOSITO'].includes(method) && !String(b.reference || '').trim()) throw httpError(400, 'Ingresa el número de referencia de la transferencia o depósito');
   const out = tx(() => {
     const id = core.createOrder({ tripId: trip.id, from: b.from, to: b.to, passengers: b.passengers, buyerId: b.buyerId || null, channel: 'OFICINA', officeId: req.user.office_id, sellerId: req.user.id, expiresMinutes: 5 });
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);

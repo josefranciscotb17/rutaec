@@ -115,14 +115,6 @@ router.post('/admin/users/:id/reset-password', sa, (req, res) => {
   audit(req, 'reset_password', 'users', u.id); res.json({ temp_password: pass });
 });
 
-/* ---- Temporadas globales ---- */
-router.get('/admin/seasons', sa, (req, res) => res.json(db.prepare('SELECT * FROM season_rules WHERE coop_id IS NULL ORDER BY start_date').all()));
-router.post('/admin/seasons', sa, (req, res) => {
-  const b = req.body; need(b.name, 'Nombre requerido');
-  if (!b.start_date || !b.end_date || b.end_date < b.start_date) throw httpError(400, 'Rango inválido');
-  res.status(201).json({ id: db.prepare('INSERT INTO season_rules(coop_id,name,start_date,end_date,pct,active) VALUES(NULL,?,?,?,?,1)').run(b.name, b.start_date, b.end_date, +b.pct || 0).lastInsertRowid });
-});
-router.delete('/admin/seasons/:id', sa, (req, res) => { db.prepare('DELETE FROM season_rules WHERE id=? AND coop_id IS NULL').run(+req.params.id); res.json({ ok: true }); });
 
 /* ---- Auditoría, correos y estadísticas ---- */
 router.get('/admin/audit', sa, (req, res) => {
