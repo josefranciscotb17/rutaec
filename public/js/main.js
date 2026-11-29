@@ -4,7 +4,7 @@ const NAV = {
   CLIENT: [['/', 'Buscar viajes', '🔎'], ['/tickets', 'Mis boletos', '🎫'], ['/orders', 'Mis compras', '🧾'], ['/help', 'Ayuda', '❓']],
   OFFICE: [['/office', 'Panel', '🏠'], ['/office/sell', 'Vender boletos', '🎟️'], ['/office/payments', 'Pagos por validar', '✅'], ['/office/orders', 'Órdenes y búsqueda', '🔍'], ['/office/cash', 'Caja', '💵'], ['/office/trips', 'Salidas y manifiestos', '🚌']],
   BUS: [['/driver', 'Mis viajes', '🚌'], ['/driver/history', 'Historial', '🕘']],
-  COOP: [['/coop', 'Panel', '📊'], ['/coop/trips', 'Viajes del día', '🚌'], ['/coop/sheets', 'Hojas de ruta', '🗓️'], ['/coop/frequencies', 'Frecuencias y tarifas', '🛣️'], ['/coop/featured', 'Rutas destacadas', '⭐'], ['/coop/buses', 'Flota', '🚍'], ['/coop/templates', 'Plantillas de asientos', '💺'], ['/coop/staff', 'Personal', '👥'], ['/coop/setup', 'Oficinas, bancos y temporadas', '🏦'], ['/coop/reports', 'Reportes', '📈'], ['/coop/audit', 'Auditoría e incidencias', '🛡️']],
+  COOP: [['/coop', 'Panel', '📊'], ['/coop/trips', 'Viajes del día', '🚌'], ['/coop/sheets', 'Hojas de ruta', '🗓️'], ['/coop/frequencies', 'Frecuencias y tarifas', '🛣️'], ['/coop/featured', 'Rutas destacadas', '⭐'], ['/coop/buses', 'Flota', '🚍'], ['/coop/templates', 'Plantillas de asientos', '💺'], ['/coop/staff', 'Personal', '👥'], ['/coop/setup', 'Oficinas, bancos y perfil', '🏦'], ['/coop/reports', 'Reportes', '📈'], ['/coop/audit', 'Auditoría e incidencias', '🛡️']],
   ADMIN: [['/admin', 'Resumen global', '🌎'], ['/admin/coops', 'Cooperativas', '🏢'], ['/admin/users', 'Usuarios', '👤'], ['/admin/settings', 'Sitio y reglas', '⚙️'], ['/admin/geo', 'Ciudades y terminales', '📍'], ['/admin/audit', 'Auditoría y correos', '🛡️']],
 };
 const STAFF = ['OFFICE', 'BUS', 'COOP_ADMIN', 'SUPERADMIN'];

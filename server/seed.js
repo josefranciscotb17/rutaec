@@ -59,7 +59,6 @@ async function run({ force = false } = {}) {
     const TQ = term['Terminal Terrestre Quitumbe'], TL = term['Terminal Terrestre Latacunga'], TA = term['Terminal Terrestre Ambato'], TR = term['Terminal Terrestre Riobamba'], TC = term['Terminal Terrestre Cuenca'],
       TG = term['Terminal Terrestre Jaime Roldós'], TSD = term['Terminal Terrestre Santo Domingo'], TP = term['Terminal Terrestre Portoviejo'], TM = term['Terminal Terrestre Manta'], TMA = term['Terminal Terrestre Machala'], TCAR = term['Terminal Terrestre Carcelén'], TIB = term['Terminal Terrestre Ibarra'];
 
-    ins("INSERT INTO season_rules(coop_id,name,start_date,end_date,pct,active) VALUES(NULL,?,?,?,10,1)", 'Feriado de demostración (+10%)', addDays(T, 6), addDays(T, 9));
 
     // HU-41: la categoría la calcula el servidor; el seed envía los datos que la producen
     const paxCat = (cat) => cat === 'MENOR' ? { birth_date: addDays(T, -365 * 10) } : cat === 'TERCERA_EDAD' ? { birth_date: '1950-06-15' }
