@@ -207,13 +207,14 @@ route('/coop/buses', async (p, q) => {
   spec.rows.forEach((r) => { r.amenities = (r.amenities || []).join(', '); });
 }, CO);
 route('/coop/buses/:id/seats', async (p) => {
-  const [seats, buses] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/buses')]);
+  const [seats, buses, photos] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/buses'), api(`/coop/buses/${p.id}/photos`)]);
   const bus = buses.find((b) => String(b.id) === p.id);
-  BE = { id: p.id, bath: bus && bus.has_bathroom, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col, kind: s.kind || (s.sellable ? 'NORMAL' : 'BLOQUEADO') })), hint: null };
+  BE = { id: p.id, bath: bus && bus.has_bathroom, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col, kind: s.kind || (s.sellable ? 'NORMAL' : 'BLOQUEADO') })), photos, hint: null };
   paint(view(), html`<a href="#/coop/buses" class="small">◀ Flota</a><div class="row spread"><h1>Asientos del bus ${bus ? bus.number : ''}</h1>${canWrite() ? html`<button class="btn ok" data-act="beSave">Guardar asientos</button>` : ''}</div>
     <div class="card"><p class="muted small">Toca un asiento para cambiar su tipo: Normal → VIP → Discapacidad → Bloqueado → Normal. Los asientos 1 y 2 son del chofer y el copiloto. Si el bus ya tiene boletos vendidos puedes cambiar el tipo, pero no agregar ni quitar asientos.</p>
-    <div id="beCount" class="small mb"></div><div id="beHint"></div><div class="center" id="beMap"></div></div>`);
-  beDraw();
+    <div id="beCount" class="small mb"></div><div id="beHint"></div><div class="center" id="beMap"></div></div>
+    <div class="card" id="bePhotos"></div>`);
+  beDraw(); bePhotos();
 }, CO);
 let BE = null;
 const KIND_NEXT = { NORMAL: 'VIP', VIP: 'DISCAPACIDAD', DISCAPACIDAD: 'BLOQUEADO', BLOQUEADO: 'NORMAL' };
@@ -241,6 +242,18 @@ App.A.beSeat = (el) => {
   BE.hint = pair && pair.kind !== 'VIP' ? pair.label : null;
   beDraw();
 };
+/* Galería del bus (HU-38): hasta 6 fotos; se muestran en «Mostrar más» de la compra */
+function bePhotos() {
+  paint($('#bePhotos'), html`<div class="row spread"><h3 style="margin:0">Fotos del bus (${BE.photos.length}/6)</h3>${canWrite() && BE.photos.length < 6 ? html`<div class="row"><input type="file" id="busPhotos" accept="image/png,image/jpeg,image/webp" multiple style="max-width:300px"><button class="btn sm" data-act="bePhotoUp">Subir fotos</button></div>` : ''}</div>
+    <div class="row mt" style="flex-wrap:wrap;gap:10px">${BE.photos.length ? BE.photos.map((f, i) => html`<div style="position:relative"><img src="${f.url}" alt="Foto ${i + 1} del bus" style="width:150px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line)">${i === 0 ? html`<span class="chip ok" style="position:absolute;left:6px;top:6px">Portada</span>` : ''}${canWrite() ? html`<button class="iconbtn" style="position:absolute;right:2px;top:2px;background:#fff" data-act="bePhotoDel" data-id="${f.id}" aria-label="Quitar foto">✕</button>` : ''}</div>`) : html`<span class="muted small">Sin fotos. La primera que subas será la portada.</span>`}</div>`);
+}
+App.A.bePhotoUp = (el) => guard(el, async () => {
+  const inp = $('#busPhotos'); if (!inp.files.length) return toast('Elige al menos una imagen', 'err');
+  if (inp.files.length + BE.photos.length > 6) return toast('Máximo 6 fotos por bus', 'err');
+  const fd = new FormData(); [...inp.files].forEach((f) => fd.append('photos', f));
+  BE.photos = await api(`/coop/buses/${BE.id}/photos`, { method: 'POST', form: fd }); bePhotos(); toast('Fotos subidas', 'ok');
+});
+App.A.bePhotoDel = async (el) => { if (!(await confirmBox('Quitar foto', 'La foto dejará de verse en la compra.', 'Quitar'))) return; try { await api(`/coop/buses/${BE.id}/photos/${el.dataset.id}`, { method: 'DELETE' }); BE.photos = await api(`/coop/buses/${BE.id}/photos`); bePhotos(); } catch (e) { toast(e.message, 'err'); } };
 App.A.beHintOk = () => { const s = BE.seats.find((x) => x.label === BE.hint); if (s) s.kind = 'VIP'; BE.hint = null; beDraw(); };
 App.A.beSave = (el) => guard(el, async () => { try { await api(`/coop/buses/${BE.id}/seats`, { method: 'PUT', body: { seats: BE.seats.map((s) => ({ f: s.f, r: s.r, c: s.c, label: s.label, seat_type_id: s.seat_type_id, type_name: s.type_name, kind: s.kind })) } }); toast('Asientos guardados', 'ok'); } catch (e) { toast(e.message, 'err'); } });
 
@@ -292,7 +305,8 @@ route('/coop/setup', async (p, q) => {
   if (tab === 'types') return crudRender(box, { key: 'types', title: 'Tipos de asiento y recargo', url: '/coop/seat-types', single: 'tipo', newLabel: 'Nuevo tipo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Factor sobre la tarifa', (r) => r.factor_pct + '%'], ['Descripción', (r) => r.description || '—']], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'factor_pct', label: 'Factor (% de la tarifa base)', type: 'number', def: 100, min: 10, max: 500 }, { name: 'description', label: 'Descripción', full: true }] });
   if (tab === 'seasons') return crudRender(box, { key: 'seasons', title: 'Temporadas (recargo por feriados / vacaciones)', url: '/coop/seasons', single: 'temporada', newLabel: 'Nueva temporada', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Desde', (r) => fdate(r.start_date)], ['Hasta', (r) => fdate(r.end_date)], ['Ajuste', (r) => (r.pct > 0 ? '+' : '') + r.pct + '%'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'pct', label: 'Ajuste %', type: 'number', def: 10 }, { name: 'start_date', label: 'Desde', type: 'date', required: true }, { name: 'end_date', label: 'Hasta', type: 'date', required: true }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
   const pr = await api('/coop/profile');
-  paint(box, html`<div class="card"><form data-submit="saveCoop"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" required></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" maxlength="13"></div><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color de marca</label><input type="color" name="color" value="${pr.color}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>
+  paint(box, html`<div class="card"><form data-submit="saveCoop"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" required></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" maxlength="13"></div><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color principal</label><input type="color" name="color" value="${pr.color}"></div><div><label>Color secundario</label><input type="color" name="secondary_color" value="${pr.secondary_color || '#F2B705'}"></div>
+      <div><label>WhatsApp</label><input name="whatsapp" value="${pr.whatsapp || ''}" placeholder="593991234567"></div><div><label>Facebook</label><input name="facebook" value="${pr.facebook || ''}" placeholder="https://facebook.com/..."></div><div><label>Instagram</label><input name="instagram" value="${pr.instagram || ''}"></div><div><label>TikTok</label><input name="tiktok" value="${pr.tiktok || ''}"></div><div><label>Correo de soporte</label><input type="email" name="support_email" value="${pr.support_email || ''}"></div><div><label>Teléfono de soporte</label><input name="support_phone" value="${pr.support_phone || ''}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>
     ${canWrite() ? html`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>Logo</h3>${pr.logo ? html`<img src="${pr.logo}" style="height:60px">` : ''}<div class="row"><input type="file" id="coopLogo" accept="image/png,image/jpeg,image/webp" style="max-width:320px"><button class="btn sec" data-act="uploadLogo" data-url="/coop/logo">Subir logo</button></div>` : ''}</div>`);
 }, CO);
 App.A.saveCoop = (f) => guard($('button', f), async () => { await api('/coop/profile', { method: 'PUT', body: formObj(f) }); toast('Perfil actualizado', 'ok'); });
