@@ -257,3 +257,26 @@ test('perfil con color secundario y galería de hasta 6 fotos (HU-38)', async ()
   const g2 = await login('gerente.costaazul@rutaec.test');
   assert.equal((await api('GET', `/api/coop/buses/${bus.id}/photos`, { token: g2 })).status, 404, 'otra cooperativa no ve la galería');
 });
+
+test('perfil: nombre y RUC bloqueados y logo visible en búsqueda, viaje y boleto (HU-49)', async () => {
+  const g = await login('gerente.sierraverde@rutaec.test');
+  const pr = (await api('GET', '/api/coop/profile', { token: g })).data;
+  const bad = await api('PUT', '/api/coop/profile', { token: g, body: { name: 'Otro nombre S.A.' } });
+  assert.equal(bad.status, 400); assert.equal(bad.data.code, 'COOP_LOCKED');
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { ruc: '1790012345001' } })).status, 400);
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { name: pr.name, ruc: pr.ruc, phone: '022345678' } })).status, 200, 'enviar los mismos valores sí se permite');
+  assert.equal(db.prepare('SELECT name FROM cooperatives WHERE id=?').get(pr.id).name, pr.name);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const fd = new FormData(); fd.append('file', new Blob([png], { type: 'image/png' }), 'logo.png');
+  const lg = await api('POST', '/api/coop/logo', { token: g, form: fd }); assert.equal(lg.status, 200);
+  const cat = (await api('GET', '/api/catalog')).data;
+  assert.equal(cat.coops.find((c) => c.id === pr.id).logo, lg.data.logo);
+  const trip = db.prepare("SELECT t.id FROM trips t JOIN frequencies f ON f.id=t.frequency_id WHERE f.coop_id=? AND t.status='PROGRAMADO' LIMIT 1").get(pr.id);
+  assert.equal((await api('GET', `/api/trips/${trip.id}`)).data.coop_logo, lg.data.logo);
+  const sa = await login('admin@rutaec.test');
+  assert.equal((await api('PUT', `/api/admin/cooperatives/${pr.id}`, { token: sa, body: { name: pr.name + ' (corregido)' } })).status, 200, 'el Administrador sí corrige el nombre');
+  const tk = db.prepare("SELECT t.id, o.buyer_id FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.coop_id=? AND t.status='VALIDO' AND o.buyer_id IS NOT NULL LIMIT 1").get(pr.id);
+  const buyer = db.prepare('SELECT email FROM users WHERE id=?').get(tk.buyer_id).email;
+  const pdf = await api('GET', `/api/tickets/${tk.id}/pdf`, { token: await login(buyer), raw: true });
+  assert.equal(pdf.status, 200); assert.equal(Buffer.from(await pdf.arrayBuffer()).slice(0, 4).toString(), '%PDF', 'el PDF se genera con el logo');
+});

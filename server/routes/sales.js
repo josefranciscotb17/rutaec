@@ -142,7 +142,7 @@ function ticketAccess(req, id) {
 function publicTicket(t) {
   return { id: t.id, number: t.number, code: t.code, short_code: t.short_code, status: t.status, order_code: t.order_code, seat_label: t.seat_label, seat_type: t.seat_type, category: t.category,
     nombres: t.nombres, apellidos: t.apellidos, cedula_masked: core.maskCedula(t.cedula), total_cents: t.total_cents, base_cents: t.base_cents, discount_cents: t.discount_cents, fee_cents: t.fee_cents,
-    from: t.from, to: t.to, depart_at: t.depart_at_stop, arrive_at: t.arrive_at_stop, coop: t.coop.name, coop_color: t.coop.color, bus_number: t.trip.bus_number, plate: t.trip.plate, platform: t.trip.platform,
+    from: t.from, to: t.to, depart_at: t.depart_at_stop, arrive_at: t.arrive_at_stop, coop: t.coop.name, coop_color: t.coop.color, coop_logo: t.coop.logo, bus_number: t.trip.bus_number, plate: t.trip.plate, platform: t.trip.platform,
     trip_id: t.trip_id, trip_status: t.trip.status, kind: t.trip.kind, boarded_at: t.boarded_at, method: t.method, channel: t.channel };
 }
 router.get('/tickets/mine', requireAuth, (req, res) => {

@@ -28,6 +28,8 @@ const chip = (s) => { const [c, t] = STATUS[s] || ['', s]; return html`<span cla
 const ROLE = { SUPERADMIN: 'Administrador', COOP_ADMIN: 'Cooperativa', OFFICE: 'Oficinista', BUS: 'Bus', CLIENT: 'Cliente' };
 const CREW_POS = { CHOFER: 'chofer', AYUDANTE: 'ayudante' };
 const roleName = (u) => (u.role === 'BUS' && u.crew_position ? `Bus (${CREW_POS[u.crew_position]})` : ROLE[u.role] || u.role);
+/** Logo de la cooperativa (HU-49): imagen si existe, si no la inicial sobre su color */
+const coopLogo = (logo, name, color, size = 28) => (logo ? html`<img src="${logo}" alt="Logo de ${name}" class="clogo" style="width:${size}px;height:${size}px">` : html`<span class="clogo" style="width:${size}px;height:${size}px;background:${color || 'var(--primary)'}">${String(name || '?').slice(0, 1)}</span>`);
 const CAT = { ADULTO: 'Adulto', MENOR: 'Menor de edad', TERCERA_EDAD: 'Tercera edad', DISCAPACIDAD: 'Discapacidad' };
 const opts = (list, sel, val = (x) => x.id, lab = (x) => x.name) => list.map((x) => html`<option value="${val(x)}" ${String(val(x)) === String(sel) ? raw('selected') : ''}>${lab(x)}</option>`);
 

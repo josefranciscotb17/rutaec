@@ -3,6 +3,14 @@ const PDFDocument = require('pdfkit');
 const S = require('./settings');
 const { money, hhmm, nowLocal } = require('./util');
 const { maskCedula } = require('./core');
+const fs = require('fs'), path = require('path');
+const { UPLOADS } = require('../db');
+/** Ruta local del logo de la cooperativa si PDFKit puede dibujarlo (PNG o JPG); null si no hay o es WEBP (HU-49). */
+function logoFile(url) {
+  if (!url || !/^\/uploads\/public\/[\w.-]+\.(png|jpe?g)$/i.test(url)) return null;
+  const f = path.join(UPLOADS, 'public', path.basename(url));
+  return fs.existsSync(f) ? f : null;
+}
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -17,13 +25,17 @@ async function ticketPdf(tickets, base, res) {
   const cfg = S.all();
   const doc = new PDFDocument({ size: 'A5', margin: 0, info: { Title: 'Boleto RutaEC', Author: cfg.site_name } });
   doc.pipe(res);
-  const W = doc.page.width, navy = cfg.secondary_color || '#0B2545', accent = cfg.accent_color || '#F2A900';
+  const W = doc.page.width, siteNavy = cfg.secondary_color || '#0B2545', siteAccent = cfg.accent_color || '#F2A900';
   let first = true;
   for (const t of tickets) {
     if (!first) doc.addPage(); first = false;
+    // Encabezado con la marca de la cooperativa (HU-49): su color, su color secundario y su logo
+    const navy = t.coop.color || siteNavy, accent = t.coop.secondary_color || siteAccent, logo = logoFile(t.coop.logo);
     doc.rect(0, 0, W, 70).fill(navy);
-    doc.fillColor(accent).font('Helvetica-Bold').fontSize(22).text(cfg.site_name, 24, 18);
-    doc.fillColor('#FFFFFF').font('Helvetica').fontSize(8).text(t.coop.name, 24, 46);
+    const x0 = logo ? 78 : 24;
+    if (logo) { doc.roundedRect(20, 10, 50, 50, 6).fill('#FFFFFF'); try { doc.image(logo, 23, 13, { fit: [44, 44], align: 'center', valign: 'center' }); } catch { /* imagen dañada: se omite */ } }
+    doc.fillColor(accent).font('Helvetica-Bold').fontSize(logo ? 17 : 22).text(t.coop.name.length > 26 ? cfg.site_name : t.coop.name, x0, 18, { width: W - x0 - 160 });
+    doc.fillColor('#FFFFFF').font('Helvetica').fontSize(8).text(t.coop.name.length > 26 ? t.coop.name : `${cfg.site_name} · RUC ${t.coop.ruc || '-'}`, x0, 46, { width: W - x0 - 160 });
     doc.font('Helvetica').fontSize(7).text('RESERVA #', W - 150, 16, { width: 126, align: 'right' });
     doc.font('Helvetica-Bold').fontSize(13).text(t.order_code, W - 150, 26, { width: 126, align: 'right' });
     doc.font('Helvetica').fontSize(7).text('BOLETO ' + (t.number || '-'), W - 170, 48, { width: 146, align: 'right' });
@@ -58,7 +70,7 @@ async function thermalHtml(tickets, base, { width = 80, auto = false, copy = 1, 
   for (const t of tickets) {
     const img = await qrData(qrUrl(base, t.code), 360);
     parts.push(`<section class="tk">
-      <div class="c b big">${esc(t.coop.name.toUpperCase())}</div>
+      ${t.coop.logo ? `<div class="c"><img src="${esc(t.coop.logo)}" alt="" style="max-height:40px"></div>` : ''}<div class="c b big">${esc(t.coop.name.toUpperCase())}</div>
       <div class="c">RUC ${esc(t.coop.ruc || '-')}</div>
       <div class="c">${esc(t.from.terminal)}</div>
       <hr><div class="c b">BOLETO N° ${esc(t.number || '-')}</div>${reprint ? '<div class="c b">*** REIMPRESIÓN ***</div>' : ''}<hr>

@@ -53,7 +53,7 @@ route('/tickets', async (p, q) => {
 }, ['CLIENT']);
 function ticketCard(t) {
   const active = ['VALIDO', 'ABORDADO'].includes(t.status);
-  return html`<div class="tk mb"><div><div class="hd" style="background:${t.coop_color}"><div class="row spread"><b>${t.coop}</b>${chip(t.status)}</div></div>
+  return html`<div class="tk mb"><div><div class="hd" style="background:${t.coop_color}"><div class="row spread"><span class="row" style="gap:8px">${coopLogo(t.coop_logo, t.coop, t.coop_color, 30)}<b>${t.coop}</b></span>${chip(t.status)}</div></div>
     <div class="bd"><div class="route"><div>${t.from.city}<small>${ftime(t.depart_at)} · ${t.from.terminal}</small></div><span>→</span><div>${t.to.city}<small>${ftime(t.arrive_at)} · ${t.to.terminal}</small></div></div>
     <div class="muted small mt">${fdate(t.depart_at)}</div>
     <div class="grid g2 mt small"><div><span class="muted">Pasajero</span><br><b>${t.nombres} ${t.apellidos}</b><br>${t.cedula_masked}</div><div><span class="muted">Asiento</span><br><b>${t.seat_label}</b> · ${t.seat_type}<br>Bus ${t.bus_number} ${t.platform ? '· Andén ' + t.platform : ''}</div>
