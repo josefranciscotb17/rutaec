@@ -3,12 +3,12 @@
  * N buses y F frecuencias: posiciones P = max(N, F); las posiciones >= F son "parada".
  * Bus asignado a la posición p en el día d: buses[(p - d) mod P].
  */
-const { addDays, dow } = require('./util');
+const { addDays, dow, httpError } = require('./util');
 function generateRotation({ buses, frequencies, start, end, drivers = [], assistants = [] }) {
   const warnings = [];
   const N = buses.length, F = frequencies.length;
-  if (!N) throw new Error('El grupo no tiene buses activos');
-  if (!F) throw new Error('No hay frecuencias activas');
+  if (!N) throw httpError(400, 'El grupo no tiene buses activos');
+  if (!F) throw httpError(400, 'El grupo no tiene frecuencias activas: asigna frecuencias a este grupo');
   const P = Math.max(N, F);
   if (F > N) warnings.push(`Hay ${F} frecuencias y solo ${N} buses: ${F - N} frecuencia(s) quedarán sin bus en cada día (rotando). Agrega buses o desactiva frecuencias.`);
   const slots = [];

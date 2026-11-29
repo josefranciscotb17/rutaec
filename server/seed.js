@@ -134,7 +134,7 @@ async function run({ force = false } = {}) {
       const fids = [];
       for (const [o, d, hh, dur, stops, full] of FREQS[C.key]) {
         const kind = stops.length > 2 ? 'CON_PARADAS' : 'DIRECTA';
-        const fid = ins('INSERT INTO frequencies(coop_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active) VALUES(?,?,?,?,?,?,?,?,?,1)', cid, o, d, hh, dur, kind, 'ANT-' + (2020 + fids.length) + '-' + (100 + fids.length), '2023-03-15', '1111111');
+        const fid = ins('INSERT INTO frequencies(coop_id,group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active) VALUES(?,?,?,?,?,?,?,?,?,?,1)', cid, grp, o, d, hh, dur, kind, 'ANT-' + (2020 + fids.length) + '-' + (100 + fids.length), '2023-03-15', '1111111');
         const st = stops.map((s, i) => ({ ord: i, terminal_id: s[0], minutes: s[1], km: s[2] }));
         st.forEach(s => ins('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km) VALUES(?,?,?,?,?)', fid, s.ord, s.terminal_id, s.minutes, s.km));
         autoFares(st, full).forEach(f => ins('INSERT INTO fares(frequency_id,from_ord,to_ord,price_cents) VALUES(?,?,?,?)', fid, f.from_ord, f.to_ord, f.price_cents));

@@ -274,7 +274,7 @@ router.put('/coop/buses/:id/seats', write, (req, res) => {
 
 /* ---------- Frecuencias, paradas y tarifas ---------- */
 function freqFull(f) {
-  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
+  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,s.days,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
   f.fares = db.prepare('SELECT from_ord,to_ord,price_cents FROM fares WHERE frequency_id=? ORDER BY from_ord,to_ord').all(f.id);
   f.origin = f.stops[0] && f.stops[0].city; f.dest = f.stops.length ? f.stops[f.stops.length - 1].city : null;
   return f;
@@ -291,19 +291,21 @@ function autoFares(stops, fullCents) {
 }
 const saveFreq = tx((cid, id, b) => {
   const f = [b.origin_terminal_id, b.dest_terminal_id];
-  const stops = (b.stops || []).map((s, i) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i }));
+  const stops = (b.stops || []).map((s, i, arr) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i, days: i === 0 || i === arr.length - 1 ? '1111111' : String(s.days || '1111111') }));
+  if (stops.some(s => !/^[01]{7}$/.test(s.days))) throw httpError(400, 'Días de parada inválidos (7 caracteres 0/1, de lunes a domingo)');
   if (stops.length < 2) throw httpError(400, 'Define al menos origen y destino');
   if (new Set(stops.map(s => s.terminal_id)).size !== stops.length) throw httpError(400, 'Una terminal se repite en la ruta');
   stops[0].minutes = 0; stops[0].km = 0; stops[stops.length - 1].minutes = +b.duration_min;
   for (let i = 1; i < stops.length; i++) if (stops[i].minutes <= stops[i - 1].minutes || stops[i].km < stops[i - 1].km) throw httpError(400, 'Los minutos y km de las paradas deben ser crecientes');
-  const vals = [stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : (b.kind || 'DIRECTA'), b.resolution_number || null, b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
-  if (id) db.prepare('UPDATE frequencies SET origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
-  else id = db.prepare('INSERT INTO frequencies(origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
+  const group = own('bus_groups', b.group_id, cid); // una frecuencia pertenece a un solo grupo de buses
+  const vals = [group.id, stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : 'DIRECTA', String(b.resolution_number).trim(), b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
+  if (id) db.prepare('UPDATE frequencies SET group_id=?,origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
+  else id = db.prepare('INSERT INTO frequencies(group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
   const hasTickets = db.prepare('SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? LIMIT 1').get(id);
   const oldN = db.prepare('SELECT COUNT(*) c FROM frequency_stops WHERE frequency_id=?').get(id).c;
   if (hasTickets && oldN !== stops.length) throw httpError(409, 'La frecuencia ya tiene boletos: no se puede cambiar el número de paradas');
   db.prepare('DELETE FROM frequency_stops WHERE frequency_id=?').run(id);
-  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km) VALUES(?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km);
+  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km, s.days);
   let fares = b.fares;
   if (!fares && b.auto_fare_cents) fares = autoFares(stops, +b.auto_fare_cents);
   if (fares) {
@@ -313,6 +315,10 @@ const saveFreq = tx((cid, id, b) => {
   return id;
 });
 function freqCheck(b) {
+  need(b.group_id, 'Elige el grupo de buses de la frecuencia');
+  need(b.resolution_number, 'Ingresa el número de resolución de la ANT');
+  if (String(b.resolution_number).trim().length < 5) throw httpError(400, 'El número de resolución de la ANT debe tener al menos 5 caracteres');
+  if (b.kind === 'DIRECTA' && Array.isArray(b.stops) && b.stops.length > 2) throw httpError(400, 'Una frecuencia directa solo tiene origen y destino');
   if (!/^\d{2}:\d{2}$/.test(b.depart_time || '')) throw httpError(400, 'Hora de salida inválida (HH:MM)');
   if (!(+b.duration_min >= 15)) throw httpError(400, 'Duración inválida');
   if (b.days && !/^[01]{7}$/.test(b.days)) throw httpError(400, 'Días inválidos');
@@ -330,7 +336,8 @@ router.get('/coop/terminals', read, (req, res) => res.json(db.prepare('SELECT t.
 function sheetInputs(cid, b) {
   const group = own('bus_groups', b.group_id, cid);
   const buses = db.prepare("SELECT id,number FROM buses WHERE coop_id=? AND group_id=? AND status='ACTIVO' ORDER BY number+0, number").all(cid, group.id);
-  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND active=1 ORDER BY depart_time,id').all(cid);
+  // La hoja de ruta de un grupo solo usa las frecuencias de ese grupo (relación grupo ↔ frecuencias ↔ buses, HU-39)
+  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND group_id=? AND active=1 ORDER BY depart_time,id').all(cid, group.id);
   if (Array.isArray(b.frequency_ids) && b.frequency_ids.length) freqs = b.frequency_ids.map(id => freqs.find(f => f.id === +id)).filter(Boolean);
   const drivers = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='CHOFER' AND active=1 ORDER BY id").all(cid);
   const assistants = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='AYUDANTE' AND active=1 ORDER BY id").all(cid);

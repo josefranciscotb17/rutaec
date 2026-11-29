@@ -114,9 +114,11 @@ test('venta en oficina en efectivo exige caja abierta y cuadra el cierre', async
 test('cooperativa: crear frecuencia con tarifas, hoja de ruta con rotación y publicar', async () => {
   const g = await login('gerente.sierraverde@rutaec.test');
   const terms = (await api('GET', '/api/coop/terminals', { token: g })).data, tid = (n) => terms.find(t => t.city === n).id;
-  const f = await api('POST', '/api/coop/frequencies', { token: g, body: { depart_time: '18:00', duration_min: 180, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), km: 160 }], auto_fare_cents: 600 } });
-  assert.equal(f.status, 201, JSON.stringify(f.data)); assert.equal(f.data.fares.length, 1); assert.equal(f.data.fares[0].price_cents, 600);
   const group = (await api('GET', '/api/coop/bus-groups', { token: g })).data[0];
+  const fb = { depart_time: '18:00', duration_min: 180, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), km: 160 }], auto_fare_cents: 600 };
+  assert.equal((await api('POST', '/api/coop/frequencies', { token: g, body: { ...fb, group_id: group.id } })).status, 400, 'sin resolución de la ANT');
+  const f = await api('POST', '/api/coop/frequencies', { token: g, body: { ...fb, group_id: group.id, resolution_number: 'ANT-2026-0451' } });
+  assert.equal(f.data.fares.length, 1); assert.equal(f.data.fares[0].price_cents, 600);
   const start = util.addDays(util.today(), 20), end = util.addDays(util.today(), 23);
   const pv = await api('POST', '/api/coop/route-sheets/preview', { token: g, body: { group_id: group.id, start_date: start, end_date: end } });
   assert.equal(pv.status, 200); assert.ok(pv.data.warnings.length >= 1, 'hay 6 frecuencias para 5 buses');
@@ -279,4 +281,29 @@ test('perfil: nombre y RUC bloqueados y logo visible en búsqueda, viaje y bolet
   const buyer = db.prepare('SELECT email FROM users WHERE id=?').get(tk.buyer_id).email;
   const pdf = await api('GET', `/api/tickets/${tk.id}/pdf`, { token: await login(buyer), raw: true });
   assert.equal(pdf.status, 200); assert.equal(Buffer.from(await pdf.arrayBuffer()).slice(0, 4).toString(), '%PDF', 'el PDF se genera con el logo');
+});
+
+test('frecuencias por grupo y paradas por día (HU-39)', async () => {
+  const g = await login('gerente.sierraverde@rutaec.test');
+  const gb = await api('POST', '/api/coop/bus-groups', { token: g, body: { name: 'Grupo B (prueba)' } });
+  assert.equal(gb.status, 201);
+  const start = util.addDays(util.today(), 30);
+  const bus = (await api('GET', '/api/coop/buses', { token: g })).data[0];
+  assert.equal((await api('PUT', `/api/coop/buses/${bus.id}`, { token: g, body: { group_id: gb.data.id } })).status, 200);
+  const pv = await api('POST', '/api/coop/route-sheets/preview', { token: g, body: { group_id: gb.data.id, start_date: start, end_date: start } });
+  assert.equal(pv.status, 400); assert.match(pv.data.error, /frecuencias/, 'el grupo B no hereda frecuencias del grupo A');
+  await api('PUT', `/api/coop/buses/${bus.id}`, { token: g, body: { group_id: bus.group_id } });
+  // Parada intermedia que solo opera miércoles, jueves y viernes
+  const st = db.prepare(`SELECT fs.frequency_id fid, fs.ord, c.id city FROM frequency_stops fs JOIN terminals t ON t.id=fs.terminal_id JOIN cities c ON c.id=t.city_id
+    WHERE fs.ord > 0 AND fs.ord < (SELECT MAX(ord) FROM frequency_stops x WHERE x.frequency_id=fs.frequency_id) LIMIT 1`).get();
+  db.prepare("UPDATE frequency_stops SET days='0011100' WHERE frequency_id=? AND ord=?").run(st.fid, st.ord);
+  const origin = db.prepare('SELECT c.id FROM frequency_stops fs JOIN terminals t ON t.id=fs.terminal_id JOIN cities c ON c.id=t.city_id WHERE fs.frequency_id=? AND fs.ord=0').get(st.fid).id;
+  const day = (want) => { for (let i = 1; i <= 8; i++) { const d = util.addDays(util.today(), i); if (util.dow(d) === want) return d; } };
+  const found = async (date) => (await api('GET', `/api/search?origin=${origin}&dest=${st.city}&date=${date}`)).data.some((r) => db.prepare('SELECT frequency_id FROM trips WHERE id=?').get(r.trip_id).frequency_id === st.fid);
+  assert.equal(await found(day(2)), true, 'el miércoles la parada opera');
+  assert.equal(await found(day(0)), false, 'el lunes la parada no opera');
+  db.prepare("UPDATE frequency_stops SET days='1111111' WHERE frequency_id=? AND ord=?").run(st.fid, st.ord);
+  const terms = (await api('GET', '/api/coop/terminals', { token: g })).data, tid = (n) => terms.find((t) => t.city === n).id;
+  const directa = await api('POST', '/api/coop/frequencies', { token: g, body: { group_id: gb.data.id, resolution_number: 'ANT-2026-0999', kind: 'DIRECTA', depart_time: '21:00', duration_min: 300, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), minutes: 120, km: 80 }, { terminal_id: tid('Guayaquil'), km: 250 }], auto_fare_cents: 900 } });
+  assert.equal(directa.status, 400, 'una directa no lleva paradas intermedias');
 });
