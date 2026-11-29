@@ -22,7 +22,7 @@ function expireOrders() {
 
 function getTrip(id) {
   const t = db.prepare(`SELECT t.*, f.coop_id, f.depart_time, f.duration_min, f.kind, f.origin_terminal_id, f.dest_terminal_id, f.id AS freq_id,
-      b.number AS bus_number, b.plate, b.floors, b.chassis_brand, b.body_brand, b.model, b.color AS bus_color, b.amenities, b.photo, b.capacity,
+      b.number AS bus_number, b.plate, b.floors, b.chassis_brand, b.body_brand, b.model, b.color AS bus_color, b.amenities, b.photo, b.capacity, b.has_bathroom,
       c.name AS coop_name, c.short_name AS coop_short, c.color AS coop_color
     FROM trips t JOIN frequencies f ON f.id=t.frequency_id JOIN buses b ON b.id=t.bus_id JOIN cooperatives c ON c.id=f.coop_id WHERE t.id=?`).get(id);
   if (!t) return null;

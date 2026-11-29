@@ -4,16 +4,23 @@ async function catalog() { if (!App.cat) App.cat = await api('/catalog'); return
 const cityId = (n) => (App.cat.cities.find((c) => c.name === n) || {}).id;
 
 /* Componente reutilizable: mapa de asientos (cliente, oficina y chofer) */
-function seatMapHtml(seats, selected = new Set()) {
-  const floors = [...new Set(seats.map((s) => s.floor))].sort();
+/** Posiciones del baño (HU-37): las 2 celdas que faltan a la derecha de la última fila del piso 1. */
+function bathCells(seats) {
+  const f1 = seats.filter((s) => s.floor === 1); if (!f1.length) return [];
+  const lastRow = Math.max(...f1.map((s) => s.row)), cols = [...new Set(f1.map((s) => s.col))].sort((a, b) => a - b);
+  const used = new Set(f1.filter((s) => s.row === lastRow).map((s) => s.col));
+  return cols.filter((c) => !used.has(c)).slice(-2).map((c) => ({ row: lastRow, col: c }));
+}
+function seatMapHtml(seats, selected = new Set(), bathroom = false) {
+  const floors = [...new Set(seats.map((s) => s.floor))].sort(), bath = bathroom ? bathCells(seats) : [];
   return html`<div class="bus"><div class="wheel">🛞 Frente</div>${floors.map((f) => {
     const list = seats.filter((s) => s.floor === f), maxCol = Math.max(...list.map((s) => s.col));
     return html`<div>${floors.length > 1 ? html`<div class="small muted center mb">Piso ${f}</div>` : ''}<div class="deck" style="grid-template-columns:repeat(${maxCol},42px)">${list.map((s) => {
-      const sel = selected.has(s.id), cls = `seat ${/vip/i.test(s.type) ? 'vip' : /piso/i.test(s.type) ? 'sup' : ''} ${sel ? 'sel' : s.status}`;
-      return html`<button type="button" class="${cls}" style="grid-row:${s.row};grid-column:${s.col}" data-act="seat" data-id="${s.id}" ${s.status === 'libre' || s.status === 'mio' ? '' : raw('disabled')} title="Asiento ${s.label} · ${s.type}${s.price_cents != null ? ' · ' + money(s.price_cents) : ''}${s.status !== 'libre' ? ' · ' + s.status : ''}">${s.label}</button>`;
-    })}</div></div>`;
+      const sel = selected.has(s.id), cls = `seat ${s.kind === 'DISCAPACIDAD' ? 'dis' : /vip/i.test(s.type) || s.kind === 'VIP' ? 'vip' : /piso/i.test(s.type) ? 'sup' : ''} ${sel ? 'sel' : s.status}`;
+      return html`<button type="button" class="${cls}" style="grid-row:${s.row};grid-column:${s.col}" data-act="seat" data-id="${s.id}" ${s.status === 'libre' || s.status === 'mio' ? '' : raw('disabled')} title="Asiento ${s.label} · ${s.type}${s.price_cents != null ? ' · ' + money(s.price_cents) : ''}${s.kind === 'DISCAPACIDAD' ? ' · preferencial (discapacidad)' : ''}${s.status !== 'libre' ? ' · ' + s.status : ''}">${s.label}</button>`;
+    })}${f === 1 ? bath.map((b) => html`<div class="bath" style="grid-row:${b.row};grid-column:${b.col}" title="Baño">🚻</div>`) : ''}</div></div>`;
   })}</div>
-  <div class="legend"><span><i style="background:#eaf1fb;border-color:#9bb3d3"></i>Libre</span><span><i style="background:#fff6dc;border-color:#c79a1a"></i>VIP</span><span><i style="background:var(--primary);border-color:var(--primary)"></i>Tu selección</span><span><i style="background:#ffe3a8;border-color:#e0a520"></i>Reservado</span><span><i style="background:#d9dde4;border-color:#c0c6d0"></i>Ocupado</span></div>`;
+  <div class="legend"><span><i style="background:#eaf1fb;border-color:#9bb3d3"></i>Libre</span><span><i style="background:#fff6dc;border-color:#c79a1a"></i>VIP</span><span><i style="background:#e3f6f1;border-color:#2a9d8f"></i>Discapacidad</span><span><i style="background:var(--primary);border-color:var(--primary)"></i>Tu selección</span><span><i style="background:#ffe3a8;border-color:#e0a520"></i>Reservado</span><span><i style="background:#d9dde4;border-color:#c0c6d0"></i>Ocupado</span></div>`;
 }
 
 /* ---------- Inicio ---------- */
@@ -71,8 +78,8 @@ route('/trip/:id', async (p, q) => {
   await drawTrip();
   every(refreshSeats, 20000);
 });
-async function loadSeats() { const r = await api(`/trips/${Sel.tripId}/seats?from=${Sel.from}&to=${Sel.to}`); Sel.all = r.seats; for (const id of [...Sel.seats.keys()]) { const s = r.seats.find((x) => x.id === id); if (!s || s.status !== 'libre') { Sel.seats.delete(id); toast('Un asiento seleccionado ya no está disponible', 'err'); } } }
-async function refreshSeats() { if (!Sel || Sel.step !== 1) return; try { await loadSeats(); paint($('#seatArea'), seatMapHtml(Sel.all, new Set(Sel.seats.keys()))); drawSummary(); } catch (e) { /* */ } }
+async function loadSeats() { const r = await api(`/trips/${Sel.tripId}/seats?from=${Sel.from}&to=${Sel.to}`); Sel.all = r.seats; Sel.bath = r.bathroom; for (const id of [...Sel.seats.keys()]) { const s = r.seats.find((x) => x.id === id); if (!s || s.status !== 'libre') { Sel.seats.delete(id); toast('Un asiento seleccionado ya no está disponible', 'err'); } } }
+async function refreshSeats() { if (!Sel || Sel.step !== 1) return; try { await loadSeats(); paint($('#seatArea'), seatMapHtml(Sel.all, new Set(Sel.seats.keys()), Sel.bath)); drawSummary(); } catch (e) { /* */ } }
 async function drawTrip() {
   const t = Sel.trip, a = t.stops.find((s) => s.ord === Sel.from), b = t.stops.find((s) => s.ord === Sel.to), max = App.cfg.max_seats || 10;
   if (!Sel.all.length) await loadSeats();
@@ -86,7 +93,7 @@ async function drawTrip() {
 }
 function addMin(s, m) { const d = new Date(s.replace(' ', 'T') + 'Z'); d.setUTCMinutes(d.getUTCMinutes() + m); return d.toISOString().slice(0, 19).replace('T', ' '); }
 function drawStep1(max) {
-  paint($('#stepBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start" id="gridSel"><div class="card center"><h3>Elige tus asientos (máx. ${max})</h3><div id="seatArea">${seatMapHtml(Sel.all, new Set(Sel.seats.keys()))}</div></div>
+  paint($('#stepBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start" id="gridSel"><div class="card center"><h3>Elige tus asientos (máx. ${max})</h3><div id="seatArea">${seatMapHtml(Sel.all, new Set(Sel.seats.keys()), Sel.bath)}</div></div>
     <div class="card" id="sumBox"></div></div>`);
   if (window.innerWidth < 900) $('#gridSel').style.gridTemplateColumns = '1fr';
   drawSummary();

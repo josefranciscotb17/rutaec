@@ -53,7 +53,7 @@ App.A.posCoop = async (el) => { POS.coop = el.value; POS.trip = null; POS.seats.
 App.A.posDate = async (el) => { POS.date = el.value; POS.trip = null; POS.seats.clear(); await posLoadTrips(); posDraw(); };
 App.A.posTrip = async (el) => { await posPick(+el.dataset.id); posDraw(); };
 async function posPick(id) { POS.trip = POS.trips.find((t) => t.id === id); POS.from = 0; POS.to = POS.trip.stops.length - 1; POS.seats.clear(); await posSeats(); }
-async function posSeats() { const r = await api(`/office/trips/${POS.trip.id}/seats?from=${POS.from}&to=${POS.to}`); POS.all = r.seats; for (const id of [...POS.seats.keys()]) { const s = POS.all.find((x) => x.id === id); if (!s || s.status !== 'libre') POS.seats.delete(id); else POS.seats.set(id, s); } }
+async function posSeats() { const r = await api(`/office/trips/${POS.trip.id}/seats?from=${POS.from}&to=${POS.to}`); POS.all = r.seats; POS.bath = r.bathroom; for (const id of [...POS.seats.keys()]) { const s = POS.all.find((x) => x.id === id); if (!s || s.status !== 'libre') POS.seats.delete(id); else POS.seats.set(id, s); } }
 function estimate(seat, cat) {
   const c = App.cfg, fee = c.terminal_fee_cents, fare = seat.price_cents - fee, pct = { MENOR: c.discount_minor_pct, TERCERA_EDAD: c.discount_senior_pct, DISCAPACIDAD: c.discount_disability_pct }[cat] || 0;
   return fare - Math.round(fare * pct / 100) + fee;
@@ -64,7 +64,7 @@ function posBody() {
     <div class="card center"><div class="row spread" style="text-align:left"><div><b>${t.origin} → ${t.dest}</b> ${coopChip(t)}<div class="small muted">Bus ${t.bus_number} · ${t.plate} · ${chip(t.status)}</div></div></div>
       <div class="frm mt" style="text-align:left"><div><label>Sube en</label><select data-change="posFrom">${t.stops.slice(0, -1).map((s) => html`<option value="${s.ord}" ${s.ord === POS.from ? raw('selected') : ''}>${s.city} · ${ftime(addMin(t.depart_at, s.minutes))}</option>`)}</select></div>
       <div><label>Baja en</label><select data-change="posTo">${t.stops.filter((s) => s.ord > POS.from).map((s) => html`<option value="${s.ord}" ${s.ord === POS.to ? raw('selected') : ''}>${s.city}</option>`)}</select></div></div>
-      <div class="mt" id="posSeats">${seatMapHtml(POS.all, new Set(POS.seats.keys()))}</div></div>
+      <div class="mt" id="posSeats">${seatMapHtml(POS.all, new Set(POS.seats.keys()), POS.bath)}</div></div>
     <div class="card" id="posForm"></div></div>`);
   if (window.innerWidth < 900) $('#posGrid').style.gridTemplateColumns = '1fr';
   posForm();

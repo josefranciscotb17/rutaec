@@ -79,7 +79,7 @@ router.get('/trips/:id', (req, res) => {
 });
 router.get('/trips/:id/seats', (req, res) => {
   const m = core.seatMap(+req.params.id, +req.query.from, +req.query.to, +req.query.order || 0);
-  res.json({ seats: m.seats, floors: m.trip.floors });
+  res.json({ seats: m.seats, floors: m.trip.floors, bathroom: !!m.trip.has_bathroom });
 });
 
 /** Verificación pública del QR (lo que abre la cámara de un celular) */
