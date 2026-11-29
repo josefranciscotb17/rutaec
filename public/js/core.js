@@ -30,6 +30,9 @@ const CREW_POS = { CHOFER: 'chofer', AYUDANTE: 'ayudante' };
 const roleName = (u) => (u.role === 'BUS' && u.crew_position ? `Bus (${CREW_POS[u.crew_position]})` : ROLE[u.role] || u.role);
 /** Logo de la cooperativa (HU-49): imagen si existe, si no la inicial sobre su color */
 const coopLogo = (logo, name, color, size = 28) => (logo ? html`<img src="${logo}" alt="Logo de ${name}" class="clogo" style="width:${size}px;height:${size}px">` : html`<span class="clogo" style="width:${size}px;height:${size}px;background:${color || 'var(--primary)'}">${String(name || '?').slice(0, 1)}</span>`);
+/* HU-41: el servidor calcula la categoría con la fecha de nacimiento y el carné CONADIS; nadie la elige */
+const paxCatFields = (id, chg = '') => html`<div><label>Fecha de nacimiento</label><input type="date" name="birth_date_${id}" required max="${todayStr()}" ${chg ? raw(`data-change="${chg}"`) : ''}></div><div><label>N.º de carné CONADIS (opcional)</label><input name="conadis_${id}" inputmode="numeric" maxlength="10" pattern="\\d{10}" placeholder="10 dígitos" ${chg ? raw(`data-change="${chg}"`) : ''}></div><div class="full"><label class="small"><input type="checkbox" name="conadis_declared_${id}" style="width:auto" ${chg ? raw(`data-change="${chg}"`) : ''}> Declaro que el carné es válido y lo presentaré al abordar</label></div>`;
+const paxCatData = (o, id) => ({ birth_date: o['birth_date_' + id] || null, conadis_number: o['conadis_' + id] || null, conadis_declared: !!o['conadis_declared_' + id] });
 const CAT = { ADULTO: 'Adulto', MENOR: 'Menor de edad', TERCERA_EDAD: 'Tercera edad', DISCAPACIDAD: 'Discapacidad' };
 const opts = (list, sel, val = (x) => x.id, lab = (x) => x.name) => list.map((x) => html`<option value="${val(x)}" ${String(val(x)) === String(sel) ? raw('selected') : ''}>${lab(x)}</option>`);
 

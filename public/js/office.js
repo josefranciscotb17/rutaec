@@ -54,10 +54,6 @@ App.A.posDate = async (el) => { POS.date = el.value; POS.trip = null; POS.seats.
 App.A.posTrip = async (el) => { await posPick(+el.dataset.id); posDraw(); };
 async function posPick(id) { POS.trip = POS.trips.find((t) => t.id === id); POS.from = 0; POS.to = POS.trip.stops.length - 1; POS.seats.clear(); await posSeats(); }
 async function posSeats() { const r = await api(`/office/trips/${POS.trip.id}/seats?from=${POS.from}&to=${POS.to}`); POS.all = r.seats; POS.bath = r.bathroom; for (const id of [...POS.seats.keys()]) { const s = POS.all.find((x) => x.id === id); if (!s || s.status !== 'libre') POS.seats.delete(id); else POS.seats.set(id, s); } }
-function estimate(seat, cat) {
-  const c = App.cfg, fee = c.terminal_fee_cents, fare = seat.price_cents - fee, pct = { MENOR: c.discount_minor_pct, TERCERA_EDAD: c.discount_senior_pct, DISCAPACIDAD: c.discount_disability_pct }[cat] || 0;
-  return fare - Math.round(fare * pct / 100) + fee;
-}
 function posBody() {
   const t = POS.trip, list = [...POS.seats.values()];
   paint($('#posBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start" id="posGrid">
@@ -79,9 +75,9 @@ App.A.seat = ((orig) => (el, e) => {
 function posForm() {
   const list = [...POS.seats.values()], box = $('#posForm');
   if (!list.length) return paint(box, html`<h3>Pasajeros y cobro</h3><p class="muted">Toca los asientos libres del mapa.</p>`);
-  paint(box, html`<form data-submit="posSell" id="posFrm"><h3>Pasajeros y cobro</h3>${list.map((s, i) => html`<div class="card flat" data-seat="${s.id}"><div class="row spread"><b>Asiento ${s.label}</b><span class="chip">${s.type}</span><b class="est" data-seat-est="${s.id}">${money(s.price_cents)}</b></div>
+  paint(box, html`<form data-submit="posSell" id="posFrm"><h3>Pasajeros y cobro</h3>${list.map((s, i) => html`<div class="card flat" data-seat="${s.id}"><div class="row spread"><b>Asiento ${s.label}</b><span class="chip">${s.type}</span><span><span class="chip info" data-seat-cat="${s.id}"></span> <b class="est" data-seat-est="${s.id}">${money(s.price_cents)}</b></span></div>
     <div class="frm mt"><div><label>Cédula</label><input name="cedula_${s.id}" inputmode="numeric" maxlength="10" pattern="\\d{10}" required data-change="posLookup" data-sid="${s.id}"></div><div><label>Nombres</label><input name="nombres_${s.id}" required></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required></div>
-    <div><label>Categoría</label><select name="category_${s.id}" data-change="posCat" data-sid="${s.id}">${Object.entries(CAT).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></div><div><label>Correo (opcional)</label><input type="email" name="email_${s.id}"></div><div><label>Celular</label><input name="phone_${s.id}"></div></div></div>`)}
+    ${paxCatFields(s.id, 'posCat')}<div><label>Correo (opcional)</label><input type="email" name="email_${s.id}"></div><div><label>Celular</label><input name="phone_${s.id}"></div></div></div>`)}
     <div class="row spread"><b>Total</b><b style="font-size:1.6rem" id="posTotal"></b></div>
     <div class="frm mt"><div><label>Forma de pago</label><select name="method" data-change="posMethod"><option>EFECTIVO</option><option>TRANSFERENCIA</option><option>DEPOSITO</option><option>TARJETA</option></select></div>
     <div id="cashBox"><label>Efectivo recibido</label><input name="received" type="number" step="0.01" min="0" data-input="posChange"><div class="small" id="posChange"></div></div>
@@ -90,17 +86,21 @@ function posForm() {
     <button class="btn ok lg block mt">Cobrar y emitir boletos</button></form>`);
   posTotal();
 }
-function posTotal() {
-  const f = $('#posFrm'); if (!f) return; let tot = 0;
-  for (const s of POS.seats.values()) { const e = estimate(s, f['category_' + s.id].value); tot += e; const el = $(`[data-seat-est="${s.id}"]`); if (el) el.textContent = money(e); }
-  POS.total = tot; $('#posTotal').textContent = money(tot); App.A.posChange();
+/** El precio mostrado es el que cobra el servidor (POST /api/quote, HU-41) */
+async function posTotal() {
+  const f = $('#posFrm'); if (!f) return; const o = formObj(f);
+  try {
+    const q = await api('/quote', { method: 'POST', body: { tripId: POS.trip.id, from: POS.from, to: POS.to, seats: [...POS.seats.keys()].map((id) => ({ seatId: id, ...paxCatData(o, id) })) }, quiet: true });
+    for (const x of q.seats) { const e = $(`[data-seat-est="${x.seatId}"]`), c = $(`[data-seat-cat="${x.seatId}"]`); if (e) e.textContent = money(x.total_cents); if (c) c.textContent = CAT[x.category]; }
+    POS.total = q.total_cents; $('#posTotal').textContent = money(q.total_cents); App.A.posChange();
+  } catch (e) { /* datos incompletos: se recalcula al completarlos */ }
 }
 App.A.posCat = posTotal;
 App.A.posMethod = (el) => { const cash = el.value === 'EFECTIVO'; $('#cashBox').classList.toggle('hide', !cash); $('#refBox').classList.toggle('hide', cash); $('#posFrm').reference.required = !cash; };
 App.A.posChange = () => { const f = $('#posFrm'); if (!f || !f.received) return; const r = Math.round(parseFloat(f.received.value || 0) * 100), el = $('#posChange'); el.innerHTML = r ? (r >= POS.total ? `Cambio: <b>${money(r - POS.total)}</b>` : `<span style="color:var(--err)">Falta ${money(POS.total - r)}</span>`) : ''; };
-App.A.posLookup = async (el) => { const id = el.dataset.sid; if (!/^\d{10}$/.test(el.value)) return; try { const p = await api('/office/passenger?cedula=' + el.value); if (p) { const f = $('#posFrm'); f['nombres_' + id].value = p.nombres; f['apellidos_' + id].value = p.apellidos; f['email_' + id].value = p.email || ''; f['phone_' + id].value = p.phone || ''; f['category_' + id].value = p.category; posTotal(); } } catch (e) { /* */ } };
+App.A.posLookup = async (el) => { const id = el.dataset.sid; if (!/^\d{10}$/.test(el.value)) return; try { const p = await api('/office/passenger?cedula=' + el.value); if (p) { const f = $('#posFrm'); f['nombres_' + id].value = p.nombres; f['apellidos_' + id].value = p.apellidos; f['email_' + id].value = p.email || ''; f['phone_' + id].value = p.phone || ''; } } catch (e) { /* */ } };
 App.A.posSell = async (f) => {
-  const o = formObj(f), passengers = [...POS.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], email: o['email_' + id], phone: o['phone_' + id], category: o['category_' + id] }));
+  const o = formObj(f), passengers = [...POS.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], email: o['email_' + id], phone: o['phone_' + id], ...paxCatData(o, id) }));
   const body = { tripId: POS.trip.id, from: POS.from, to: POS.to, passengers, method: o.method, reference: o.reference };
   if (o.method === 'EFECTIVO') { if (!POS.session) return toast('Abre tu caja primero', 'err'); body.received_cents = o.received ? Math.round(parseFloat(o.received) * 100) : POS.total; if (body.received_cents < POS.total) return toast('El efectivo recibido es menor al total', 'err'); }
   await guard($('button', f), async () => {
