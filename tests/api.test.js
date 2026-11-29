@@ -114,9 +114,11 @@ test('venta en oficina en efectivo exige caja abierta y cuadra el cierre', async
 test('cooperativa: crear frecuencia con tarifas, hoja de ruta con rotación y publicar', async () => {
   const g = await login('gerente.sierraverde@rutaec.test');
   const terms = (await api('GET', '/api/coop/terminals', { token: g })).data, tid = (n) => terms.find(t => t.city === n).id;
-  const f = await api('POST', '/api/coop/frequencies', { token: g, body: { depart_time: '18:00', duration_min: 180, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), km: 160 }], auto_fare_cents: 600 } });
-  assert.equal(f.status, 201, JSON.stringify(f.data)); assert.equal(f.data.fares.length, 1); assert.equal(f.data.fares[0].price_cents, 600);
   const group = (await api('GET', '/api/coop/bus-groups', { token: g })).data[0];
+  const fb = { depart_time: '18:00', duration_min: 180, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), km: 160 }], auto_fare_cents: 600 };
+  assert.equal((await api('POST', '/api/coop/frequencies', { token: g, body: { ...fb, group_id: group.id } })).status, 400, 'sin resolución de la ANT');
+  const f = await api('POST', '/api/coop/frequencies', { token: g, body: { ...fb, group_id: group.id, resolution_number: 'ANT-2026-0451' } });
+  assert.equal(f.data.fares.length, 1); assert.equal(f.data.fares[0].price_cents, 600);
   const start = util.addDays(util.today(), 20), end = util.addDays(util.today(), 23);
   const pv = await api('POST', '/api/coop/route-sheets/preview', { token: g, body: { group_id: group.id, start_date: start, end_date: end } });
   assert.equal(pv.status, 200); assert.ok(pv.data.warnings.length >= 1, 'hay 6 frecuencias para 5 buses');

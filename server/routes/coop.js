@@ -296,9 +296,10 @@ const saveFreq = tx((cid, id, b) => {
   if (new Set(stops.map(s => s.terminal_id)).size !== stops.length) throw httpError(400, 'Una terminal se repite en la ruta');
   stops[0].minutes = 0; stops[0].km = 0; stops[stops.length - 1].minutes = +b.duration_min;
   for (let i = 1; i < stops.length; i++) if (stops[i].minutes <= stops[i - 1].minutes || stops[i].km < stops[i - 1].km) throw httpError(400, 'Los minutos y km de las paradas deben ser crecientes');
-  const vals = [stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : (b.kind || 'DIRECTA'), b.resolution_number || null, b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
-  if (id) db.prepare('UPDATE frequencies SET origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
-  else id = db.prepare('INSERT INTO frequencies(origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
+  const group = own('bus_groups', b.group_id, cid); // una frecuencia pertenece a un solo grupo de buses
+  const vals = [group.id, stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : 'DIRECTA', String(b.resolution_number).trim(), b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
+  if (id) db.prepare('UPDATE frequencies SET group_id=?,origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
+  else id = db.prepare('INSERT INTO frequencies(group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
   const hasTickets = db.prepare('SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? LIMIT 1').get(id);
   const oldN = db.prepare('SELECT COUNT(*) c FROM frequency_stops WHERE frequency_id=?').get(id).c;
   if (hasTickets && oldN !== stops.length) throw httpError(409, 'La frecuencia ya tiene boletos: no se puede cambiar el número de paradas');
@@ -313,6 +314,10 @@ const saveFreq = tx((cid, id, b) => {
   return id;
 });
 function freqCheck(b) {
+  need(b.group_id, 'Elige el grupo de buses de la frecuencia');
+  need(b.resolution_number, 'Ingresa el número de resolución de la ANT');
+  if (String(b.resolution_number).trim().length < 5) throw httpError(400, 'El número de resolución de la ANT debe tener al menos 5 caracteres');
+  if (b.kind === 'DIRECTA' && Array.isArray(b.stops) && b.stops.length > 2) throw httpError(400, 'Una frecuencia directa solo tiene origen y destino');
   if (!/^\d{2}:\d{2}$/.test(b.depart_time || '')) throw httpError(400, 'Hora de salida inválida (HH:MM)');
   if (!(+b.duration_min >= 15)) throw httpError(400, 'Duración inválida');
   if (b.days && !/^[01]{7}$/.test(b.days)) throw httpError(400, 'Días inválidos');
