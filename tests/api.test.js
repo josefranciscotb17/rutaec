@@ -326,3 +326,19 @@ test('rutas destacadas con cupo fijado por el Administrador (HU-40)', async () =
   assert.ok(cat.featured.filter((x) => x.coop_id === cid).length === 2 && cat.featured.length >= 3, 'la portada muestra las destacadas (incluida la del seed)');
   assert.equal((await api('DELETE', `/api/coop/featured-routes/${fr[0].id}`, { token: g })).status, 200);
 });
+
+test('el servidor ignora la categoría enviada y cotiza igual que cobra (HU-41)', async () => {
+  const off = await login('oficina.andina@rutaec.test');
+  const date = util.addDays(util.today(), 5), t = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data[0];
+  const seats = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.filter((s) => s.status === 'libre').slice(0, 3);
+  const pax = [{ seatId: seats[0].id, cedula: util.makeCedula('170987654'), nombres: 'Rosa', apellidos: 'Mayor', birth_date: '1950-02-01' },
+    { seatId: seats[1].id, cedula: util.makeCedula('170987655'), nombres: 'Luis', apellidos: 'Adulto', birth_date: '1990-02-01', category: 'TERCERA_EDAD' }];
+  const q = await api('POST', '/api/quote', { body: { tripId: t.id, from: 0, to: t.stops.length - 1, seats: pax } });
+  assert.equal(q.status, 200); assert.deepEqual(q.data.seats.map((x) => x.category), ['TERCERA_EDAD', 'ADULTO']);
+  await api('POST', '/api/office/cash/open', { token: off, body: { opening_cents: 0 } });
+  const sale = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'EFECTIVO', passengers: pax } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  assert.deepEqual(sale.data.tickets.map((x) => x.category).sort(), ['ADULTO', 'TERCERA_EDAD']);
+  assert.equal(sale.data.total_cents, q.data.total_cents, 'lo cotizado es lo cobrado');
+  assert.equal((await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: 1, method: 'EFECTIVO', passengers: [{ ...pax[0], seatId: seats[2].id, cedula: util.makeCedula('170987656'), conadis_number: '12' }] } })).status, 400, 'carné con formato inválido');
+});
