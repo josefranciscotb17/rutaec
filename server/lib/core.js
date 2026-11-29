@@ -1,6 +1,6 @@
 const { db, tx } = require('../db');
 const S = require('./settings');
-const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes } = require('./util');
+const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes, dow } = require('./util');
 const { hmac } = require('./auth');
 const { notify } = require('./notify');
 
@@ -26,7 +26,10 @@ function getTrip(id) {
       c.name AS coop_name, c.short_name AS coop_short, c.color AS coop_color, c.secondary_color AS coop_color2, c.logo AS coop_logo
     FROM trips t JOIN frequencies f ON f.id=t.frequency_id JOIN buses b ON b.id=t.bus_id JOIN cooperatives c ON c.id=f.coop_id WHERE t.id=?`).get(id);
   if (!t) return null;
-  t.stops = db.prepare(`SELECT s.ord, s.minutes, s.km, s.terminal_id, tm.name AS terminal, ci.name AS city, ci.id AS city_id FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord`).all(t.frequency_id);
+  const all = db.prepare(`SELECT s.ord, s.minutes, s.km, s.terminal_id, s.days, tm.name AS terminal, ci.name AS city, ci.id AS city_id FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord`).all(t.frequency_id);
+  // Paradas por día (HU-39): el viaje solo expone las paradas que operan ese día; origen y destino siempre
+  const d = dow(t.date);
+  t.stops = all.filter((s, i) => i === 0 || i === all.length - 1 || !s.days || s.days[d] === '1');
   return t;
 }
 const stopAt = (trip, ord) => trip.stops.find(s => s.ord === ord);

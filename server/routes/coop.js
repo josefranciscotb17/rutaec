@@ -274,7 +274,7 @@ router.put('/coop/buses/:id/seats', write, (req, res) => {
 
 /* ---------- Frecuencias, paradas y tarifas ---------- */
 function freqFull(f) {
-  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
+  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,s.days,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
   f.fares = db.prepare('SELECT from_ord,to_ord,price_cents FROM fares WHERE frequency_id=? ORDER BY from_ord,to_ord').all(f.id);
   f.origin = f.stops[0] && f.stops[0].city; f.dest = f.stops.length ? f.stops[f.stops.length - 1].city : null;
   return f;
@@ -291,7 +291,8 @@ function autoFares(stops, fullCents) {
 }
 const saveFreq = tx((cid, id, b) => {
   const f = [b.origin_terminal_id, b.dest_terminal_id];
-  const stops = (b.stops || []).map((s, i) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i }));
+  const stops = (b.stops || []).map((s, i, arr) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i, days: i === 0 || i === arr.length - 1 ? '1111111' : String(s.days || '1111111') }));
+  if (stops.some(s => !/^[01]{7}$/.test(s.days))) throw httpError(400, 'Días de parada inválidos (7 caracteres 0/1, de lunes a domingo)');
   if (stops.length < 2) throw httpError(400, 'Define al menos origen y destino');
   if (new Set(stops.map(s => s.terminal_id)).size !== stops.length) throw httpError(400, 'Una terminal se repite en la ruta');
   stops[0].minutes = 0; stops[0].km = 0; stops[stops.length - 1].minutes = +b.duration_min;
@@ -304,7 +305,7 @@ const saveFreq = tx((cid, id, b) => {
   const oldN = db.prepare('SELECT COUNT(*) c FROM frequency_stops WHERE frequency_id=?').get(id).c;
   if (hasTickets && oldN !== stops.length) throw httpError(409, 'La frecuencia ya tiene boletos: no se puede cambiar el número de paradas');
   db.prepare('DELETE FROM frequency_stops WHERE frequency_id=?').run(id);
-  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km) VALUES(?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km);
+  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km, s.days);
   let fares = b.fares;
   if (!fares && b.auto_fare_cents) fares = autoFares(stops, +b.auto_fare_cents);
   if (fares) {
