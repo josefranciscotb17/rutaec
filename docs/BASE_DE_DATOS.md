@@ -58,6 +58,21 @@ erDiagram
 - Todo bus pertenece a un grupo de su misma cooperativa (disparadores `buses_group_ins` y `buses_group_upd`).
 - `payments`: detección de duplicados por `proof_hash` y por `(banco, referencia, monto)` en la lógica de subida.
 
+## Precio de un boleto (fórmula única, HU-41)
+
+`server/lib/core.js` (`priceTicket`) es la única fuente de precio; la ventanilla pide la cotización a `POST /api/quote`:
+
+```
+total = round(T_ANT × f / 100 × (100 + s) / 100) − descuento + tasa
+```
+
+- `T_ANT`: tarifa oficial del tramo (`fares.price_cents`; `fares.ant_reference` guarda la resolución tarifaria).
+- `f`: `seat_types.factor_pct` (Normal 100, VIP 130). `s`: ajuste de temporada (0 si no hay temporada activa).
+- `descuento`: 50 % para menores de 18, tercera edad (65 años o más el día del viaje) y discapacidad (carné CONADIS de 10 dígitos con declaración). Si aplican varias, gana la mayor; no se suman. **El descuento no se aplica sobre la tasa de terminal.**
+- La categoría la calcula el servidor con `resolveCategory` a partir de la fecha de nacimiento y el carné; el cliente ya no la elige.
+
+Ejemplo: tarifa $10,00 en asiento VIP para tercera edad = $10,00 × 1,30 × 0,50 = **$6,50** + tasa de terminal.
+
 ## Datos de demostración
 
 `server/seed.js` (determinista: PRNG con semilla fija) crea geografía de 12 provincias y 14 ciudades con sus terminales, 3 cooperativas ficticias, buses con asientos (1 y 2 pisos, VIP), frecuencias con paradas y tarifas, hoja de ruta de 29 días (hoy −14 a hoy +14) con rotación y viajes, ventas históricas repartidas en el tiempo y casos específicos de prueba. **Las fechas se calculan respecto al día en que se ejecuta**, por eso el `.zip` no incluye la base: se genera al primer arranque (`npm run db:reset` la regenera).
