@@ -18,7 +18,7 @@ router.get('/config', (req, res) => res.json({ ...S.publicConfig(), demo: proces
 router.get('/catalog', (req, res) => {
   res.json({
     cities: db.prepare(`SELECT ci.id, ci.name, p.name AS province FROM cities ci JOIN provinces p ON p.id=ci.province_id WHERE EXISTS (SELECT 1 FROM terminals t WHERE t.city_id=ci.id) ORDER BY ci.name`).all(),
-    coops: db.prepare('SELECT id,name,short_name,color FROM cooperatives WHERE active=1 ORDER BY name').all(),
+    coops: db.prepare('SELECT id,name,short_name,color,logo FROM cooperatives WHERE active=1 ORDER BY name').all(),
     chassis: db.prepare("SELECT DISTINCT chassis_brand v FROM buses WHERE chassis_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     bodies: db.prepare("SELECT DISTINCT body_brand v FROM buses WHERE body_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     seat_types: db.prepare('SELECT DISTINCT name FROM seat_types ORDER BY name').all().map(r => r.name),
@@ -65,7 +65,7 @@ function card(t, a, b, dep, arr, base, sm, free, types = []) {
   const prices = sm.seats.filter(s => s.sellable && s.price_cents != null).map(s => s.price_cents);
   const rating = db.prepare('SELECT ROUND(AVG(r.stars),1) avg, COUNT(*) n FROM ratings r JOIN trips tt ON tt.id=r.trip_id JOIN frequencies ff ON ff.id=tt.frequency_id WHERE ff.coop_id=?').get(t.coop_id);
   return {
-    trip_id: t.id, coop_id: t.coop_id, coop_name: t.coop_name, coop_color: t.coop_color, bus_number: t.bus_number, plate: t.plate, kind: t.kind, from_ord: a.ord, to_ord: b.ord,
+    trip_id: t.id, coop_id: t.coop_id, coop_name: t.coop_name, coop_color: t.coop_color, coop_color2: t.coop_color2, coop_logo: t.coop_logo, bus_number: t.bus_number, plate: t.plate, kind: t.kind, from_ord: a.ord, to_ord: b.ord,
     origin: a.city, origin_terminal: a.terminal, dest: b.city, dest_terminal: b.terminal, depart_at: dep, arrive_at: arr, duration_min: diffMinutes(arr, dep),
     price_from_cents: prices.length ? Math.min(...prices) : base, free_seats: free.length, capacity: t.capacity, seat_types: types, chassis_brand: t.chassis_brand, body_brand: t.body_brand,
     amenities: JSON.parse(t.amenities || '[]'), photo: t.photo, rating: rating && rating.n ? rating : null, platform: t.platform,
