@@ -9,11 +9,12 @@ route('/admin', async () => {
     <div class="grid g2"><div class="card"><h3>Ventas últimos 7 días</h3>${s.last7.length ? bars(s.last7, 'day', 'revenue') : empty('Sin ventas')}</div><div class="card"><h3>Ingresos por cooperativa</h3>${bars(s.by_coop, 'name', 'revenue')}</div></div>`);
 }, ADM);
 
+App.A.coopLimit = async (el) => { try { await api(`/admin/cooperatives/${el.dataset.id}/featured-limit`, { method: 'PUT', body: { featured_limit: +el.value } }); toast('Cupo actualizado', 'ok'); } catch (e) { toast(e.message, 'err'); dispatch(); } };
 route('/admin/coops', async () => {
   paint(view(), html`<h1>Cooperativas</h1><div id="crud_coops"></div>`);
   const spec = {
     key: 'coops', title: '', url: '/admin/cooperatives', single: 'cooperativa', newLabel: 'Nueva cooperativa', wide: true,
-    cols: [['Nombre', (r) => html`<b style="color:${r.color}">${r.short_name || r.name}</b><div class="small muted">${r.name}</div>`], ['RUC', (r) => r.ruc || '—'], ['Buses', (r) => r.buses], ['Usuarios', (r) => r.users], ['Contacto', (r) => `${r.phone || ''} ${r.email || ''}`], ['Activa', (r) => yesno(r.active)]],
+    cols: [['Nombre', (r) => html`<b style="color:${r.color}">${r.short_name || r.name}</b><div class="small muted">${r.name}</div>`], ['RUC', (r) => r.ruc || '—'], ['Buses', (r) => r.buses], ['Usuarios', (r) => r.users], ['Contacto', (r) => `${r.phone || ''} ${r.email || ''}`], ['Cupo de destacadas', (r) => html`<input type="number" min="0" max="20" value="${r.featured_limit}" style="width:70px" data-change="coopLimit" data-id="${r.id}" aria-label="Cupo de rutas destacadas"> <span class="small muted">${r.featured_used} usadas</span>`], ['Activa', (r) => yesno(r.active)]],
     fields: (c, row) => [{ name: 'name', label: 'Razón social', required: true, full: true }, { name: 'short_name', label: 'Nombre corto' }, { name: 'ruc', label: 'RUC (13 dígitos, termina en 001)', maxlength: 13, required: true }, { name: 'phone', label: 'Teléfono' }, { name: 'email', label: 'Correo', type: 'email' }, { name: 'address', label: 'Dirección', full: true }, { name: 'color', label: 'Color', type: 'color', def: '#134074' },
       ...(row ? [{ name: 'active', label: 'Activa', type: 'checkbox' }] : [{ name: 'admin_email', label: 'Correo del administrador inicial', type: 'email', hint: 'Se crea con contraseña temporal' }, { name: 'admin_nombres', label: 'Nombres del administrador' }, { name: 'admin_apellidos', label: 'Apellidos del administrador' }])],
     transform: (b) => { if (b.admin_email) b.admin = { email: b.admin_email, nombres: b.admin_nombres, apellidos: b.admin_apellidos }; delete b.admin_email; delete b.admin_nombres; delete b.admin_apellidos; },
