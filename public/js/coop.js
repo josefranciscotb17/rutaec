@@ -207,29 +207,42 @@ route('/coop/buses', async (p, q) => {
   spec.rows.forEach((r) => { r.amenities = (r.amenities || []).join(', '); });
 }, CO);
 route('/coop/buses/:id/seats', async (p) => {
-  const [seats, types, buses] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/seat-types'), api('/coop/buses')]);
+  const [seats, buses] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/buses')]);
   const bus = buses.find((b) => String(b.id) === p.id);
-  BE = { id: p.id, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col })), types, tool: 'type', typeId: types[0].id };
-  paint(view(), html`<a href="#/coop/buses" class="small">◀ Flota</a><div class="row spread"><h1>Asientos del bus ${bus ? bus.number : ''}</h1>${canWrite() ? html`<button class="btn ok" data-act="beSave">Guardar cambios</button>` : ''}</div>
-    <div class="card"><p class="muted small">Elige una herramienta y toca los asientos del mapa. Los asientos con boletos vendidos no se eliminan: se marcan como no vendibles.</p>
-    <div class="row mb"><label><input type="radio" name="tool" value="type" checked data-change="beTool"> Asignar tipo:</label><select id="beType" data-change="beType" style="width:auto">${opts(types, types[0].id)}</select><label><input type="radio" name="tool" value="block" data-change="beTool"> Bloquear / habilitar</label><label><input type="radio" name="tool" value="label" data-change="beTool"> Cambiar número</label></div><div class="center" id="beMap"></div></div>`);
+  BE = { id: p.id, bath: bus && bus.has_bathroom, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col, kind: s.kind || (s.sellable ? 'NORMAL' : 'BLOQUEADO') })), hint: null };
+  paint(view(), html`<a href="#/coop/buses" class="small">◀ Flota</a><div class="row spread"><h1>Asientos del bus ${bus ? bus.number : ''}</h1>${canWrite() ? html`<button class="btn ok" data-act="beSave">Guardar asientos</button>` : ''}</div>
+    <div class="card"><p class="muted small">Toca un asiento para cambiar su tipo: Normal → VIP → Discapacidad → Bloqueado → Normal. Los asientos 1 y 2 son del chofer y el copiloto. Si el bus ya tiene boletos vendidos puedes cambiar el tipo, pero no agregar ni quitar asientos.</p>
+    <div id="beCount" class="small mb"></div><div id="beHint"></div><div class="center" id="beMap"></div></div>`);
   beDraw();
 }, CO);
 let BE = null;
+const KIND_NEXT = { NORMAL: 'VIP', VIP: 'DISCAPACIDAD', DISCAPACIDAD: 'BLOQUEADO', BLOQUEADO: 'NORMAL' };
+const KIND_LBL = { NORMAL: 'Normal', VIP: 'VIP', DISCAPACIDAD: 'Discap.', BLOQUEADO: 'Bloq.', TRIPULACION: 'Tripul.' };
 function beDraw() {
-  const floors = [...new Set(BE.seats.map((s) => s.f))].sort();
-  paint($('#beMap'), html`<div class="bus"><div class="wheel">🛞 Frente</div>${floors.map((f) => { const list = BE.seats.filter((s) => s.f === f), maxCol = Math.max(...list.map((s) => s.c)); return html`<div>${floors.length > 1 ? html`<div class="small muted center mb">Piso ${f}</div>` : ''}<div class="deck" style="grid-template-columns:repeat(${maxCol},46px)">${list.map((s) => { const ty = BE.types.find((t) => t.id === s.seat_type_id); return html`<button class="seat ${/vip/i.test(ty ? ty.name : '') ? 'vip' : ''} ${s.sellable ? '' : 'bloqueado'}" style="grid-row:${s.r};grid-column:${s.c};width:46px;height:46px" data-act="beSeat" data-l="${s.label}" title="${ty ? ty.name : ''}">${s.label}<div style="font-size:.55rem;font-weight:400">${ty ? ty.name.slice(0, 5) : ''}</div></button>`; })}</div></div>`; })}</div>`);
+  const n = (k) => BE.seats.filter((s) => s.kind === k).length;
+  paint($('#beCount'), html`<b>Normales ${n('NORMAL')}</b> · VIP ${n('VIP')} · Discapacidad ${n('DISCAPACIDAD')} · Bloqueados ${n('BLOQUEADO')}`);
+  paint($('#beHint'), BE.hint ? html`<div class="alert info row spread"><span>Afinidad VIP: el asiento ${BE.hint} está junto al que marcaste.</span><button class="btn sm" data-act="beHintOk">Marcar también el asiento ${BE.hint}</button></div>` : '');
+  const map = BE.seats.map((s) => ({ id: s.label, label: s.label, floor: s.f, row: s.r, col: s.c, type: KIND_LBL[s.kind], kind: s.kind, status: s.kind === 'BLOQUEADO' ? 'bloqueado-ed' : 'libre' }));
+  paint($('#beMap'), seatMapHtml(map, new Set(), BE.bath));
+  $$('#beMap .seat').forEach((b) => { b.disabled = false; b.dataset.act = 'beSeat'; b.dataset.l = b.dataset.id; if (b.classList.contains('bloqueado-ed')) b.classList.add('bloqueado'); });
 }
-App.A.beTool = (el) => { BE.tool = el.value; };
-App.A.beType = (el) => { BE.typeId = +el.value; };
+/** Asiento pareja en la misma fila y del mismo lado del pasillo (afinidad horizontal) */
+function bePartner(s) {
+  const row = BE.seats.filter((x) => x.f === s.f && x.r === s.r), cols = [...new Set(BE.seats.filter((x) => x.f === s.f).map((x) => x.c))].sort((a, b) => a - b);
+  const gap = cols.find((c, i) => i && c - cols[i - 1] > 1); // primera columna después del pasillo
+  const side = (c) => (gap && c >= gap ? 1 : 0);
+  return row.find((x) => x !== s && side(x.c) === side(s.c) && Math.abs(x.c - s.c) === 1);
+}
 App.A.beSeat = (el) => {
   if (!canWrite()) return;
-  const s = BE.seats.find((x) => x.label === el.dataset.l);
-  if (BE.tool === 'type') s.seat_type_id = BE.typeId; else if (BE.tool === 'block') s.sellable = s.sellable ? 0 : 1;
-  else { const v = prompt('Nuevo número/etiqueta del asiento', s.label); if (v && !BE.seats.some((x) => x.label === v.trim())) s.label = v.trim(); }
+  const s = BE.seats.find((x) => x.label === el.dataset.l); if (!s || s.kind === 'TRIPULACION') return;
+  s.kind = KIND_NEXT[s.kind] || 'NORMAL';
+  const pair = s.kind === 'VIP' ? bePartner(s) : null;
+  BE.hint = pair && pair.kind !== 'VIP' ? pair.label : null;
   beDraw();
 };
-App.A.beSave = (el) => guard(el, async () => { await api(`/coop/buses/${BE.id}/seats`, { method: 'PUT', body: { seats: BE.seats.map((s) => ({ f: s.f, r: s.r, c: s.c, label: s.label, seat_type_id: s.seat_type_id, sellable: s.sellable })) } }); toast('Asientos actualizados', 'ok'); });
+App.A.beHintOk = () => { const s = BE.seats.find((x) => x.label === BE.hint); if (s) s.kind = 'VIP'; BE.hint = null; beDraw(); };
+App.A.beSave = (el) => guard(el, async () => { try { await api(`/coop/buses/${BE.id}/seats`, { method: 'PUT', body: { seats: BE.seats.map((s) => ({ f: s.f, r: s.r, c: s.c, label: s.label, seat_type_id: s.seat_type_id, type_name: s.type_name, kind: s.kind })) } }); toast('Asientos guardados', 'ok'); } catch (e) { toast(e.message, 'err'); } });
 
 /* ---------- Plantillas de asientos ---------- */
 route('/coop/templates', async () => {
