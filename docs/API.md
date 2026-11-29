@@ -15,6 +15,7 @@
 | `GET` | `/api/search` | Público |
 | `GET` | `/api/trips/:id` | Público |
 | `GET` | `/api/trips/:id/seats` | Público |
+| `POST` | `/api/quote` | Público |
 | `GET` | `/api/verify/:code` | Público |
 
 ## Autenticación (/api/auth)
@@ -49,7 +50,6 @@
 | `GET` | `/api/orders/:id/print` | Oficinista / Admin coop |
 | `GET` | `/api/notifications` | Sesión iniciada |
 | `POST` | `/api/notifications/read` | Cooperativa |
-| `POST` | `/api/trips/:id/rating` | Sesión iniciada |
 | `GET` | `/api/office/trips` | Oficinista / Admin coop |
 | `GET` | `/api/office/trips/:id/seats` | Oficinista / Admin coop |
 | `POST` | `/api/office/sale` | Oficinista / Admin coop |
@@ -148,10 +148,6 @@
 | `POST` | `/api/coop/bus-groups` | Admin de cooperativa (crear) |
 | `PUT` | `/api/coop/bus-groups/:id` | Admin de cooperativa (editar) |
 | `DELETE` | `/api/coop/bus-groups/:id` | Admin de cooperativa (eliminar) |
-| `GET` | `/api/coop/seasons` | Admin de cooperativa (lista) |
-| `POST` | `/api/coop/seasons` | Admin de cooperativa (crear) |
-| `PUT` | `/api/coop/seasons/:id` | Admin de cooperativa (editar) |
-| `DELETE` | `/api/coop/seasons/:id` | Admin de cooperativa (eliminar) |
 | `GET` | `/api/coop/seat-templates` | Admin de cooperativa (lista) |
 | `POST` | `/api/coop/seat-templates` | Admin de cooperativa (crear) |
 | `PUT` | `/api/coop/seat-templates/:id` | Admin de cooperativa (editar) |
@@ -178,9 +174,6 @@
 | `POST` | `/api/admin/users` | Administrador |
 | `PUT` | `/api/admin/users/:id` | Administrador |
 | `POST` | `/api/admin/users/:id/reset-password` | Administrador |
-| `GET` | `/api/admin/seasons` | Administrador |
-| `POST` | `/api/admin/seasons` | Administrador |
-| `DELETE` | `/api/admin/seasons/:id` | Administrador |
 | `GET` | `/api/admin/audit` | Administrador |
 | `GET` | `/api/admin/email-log` | Administrador |
 | `GET` | `/api/admin/stats` | Administrador |

@@ -342,3 +342,16 @@ test('el servidor ignora la categoría enviada y cotiza igual que cobra (HU-41)'
   assert.equal(sale.data.total_cents, q.data.total_cents, 'lo cotizado es lo cobrado');
   assert.equal((await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: 1, method: 'EFECTIVO', passengers: [{ ...pax[0], seatId: seats[2].id, cedula: util.makeCedula('170987656'), conadis_number: '12' }] } })).status, 400, 'carné con formato inválido');
 });
+
+test('funcionalidades no solicitadas retiradas (HU-50)', async () => {
+  const off = await login('oficina.andina@rutaec.test'), g = await login('gerente.andina@rutaec.test'), sa = await login('admin@rutaec.test');
+  const date = util.addDays(util.today(), 6), t = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data[0];
+  const seat = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.find((s) => s.status === 'libre');
+  const card = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'TARJETA', reference: 'AUT-1', passengers: [{ seatId: seat.id, cedula: util.makeCedula('171515151'), nombres: 'A', apellidos: 'B', birth_date: '1990-01-01' }] } });
+  assert.equal(card.status, 400); assert.equal(card.data.code, 'METHOD_DISABLED');
+  const cli = await login('cliente@rutaec.test');
+  assert.equal((await api('POST', `/api/trips/${t.id}/rating`, { token: cli, body: { stars: 5 } })).status, 404, 'sin calificaciones');
+  assert.equal((await api('GET', '/api/coop/seasons', { token: g })).status, 404, 'sin temporadas de cooperativa');
+  assert.equal((await api('GET', '/api/admin/seasons', { token: sa })).status, 404, 'sin temporadas globales');
+  assert.equal(require('../server/lib/core').seasonPct(1, date), 0, 'el precio no lleva recargo de temporada');
+});

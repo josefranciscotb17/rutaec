@@ -67,8 +67,8 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 - **Mapa de asientos por tramo** (1 o 2 pisos): un asiento puede venderse en tramos que no se solapan (Quito→Ambato y luego Ambato→Cuenca).
 - Reserva temporal tipo cine (4 min, configurable) con cuenta regresiva; al subir el comprobante el tiempo se detiene hasta que el oficinista lo valida; si lo rechazan, hay 10 min de gracia.
 - Pago por **transferencia/depósito** (cuentas de la cooperativa con botón copiar) o **reserva para pagar en efectivo** (60 min).
-- **Boleto con QR**: pantalla completa, PDF A5 y código manual de 10 caracteres. Descuentos por categoría (menor, tercera edad, discapacidad) y recargo por temporada/tipo de asiento.
-- Registro con **cédula ecuatoriana validada**, recuperación de contraseña, notificaciones y correos, calificación de viajes.
+- **Boleto con QR**: pantalla completa, PDF A5 y código manual de 10 caracteres. Descuentos de ley calculados por el servidor (menor, tercera edad, discapacidad) y factor por tipo de asiento (VIP 130 %).
+- Registro con **cédula ecuatoriana validada**, recuperación de contraseña, notificaciones y correos.
 
 **Oficinista**
 - **Punto de venta** con mapa, autocompletado de pasajeros por cédula, cobro con cálculo de cambio y tasa de terminal.
@@ -85,10 +85,10 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 **Administrador de cooperativa**
 - Flota (datos, grupos, revisión técnica), **plantillas y editor visual de asientos**, frecuencias con paradas, minutos, km y **matriz de tarifas** (con cálculo proporcional), resolución ANT, días de operación.
 - **Hojas de ruta con rotación automática** (caso del Excel de clase: N buses × F frecuencias → posición "parada" cuando sobran buses; detección de conflictos/descanso; edición manual y publicación que crea los viajes).
-- Viajes del día (asignar bus/chofer/andén, cancelar con notificación a pasajeros), personal, oficinas e impresoras, cuentas bancarias, tipos de asiento, temporadas, reportes (ingresos por día/ruta/canal/método/oficina/categoría, ocupación, *no-show*, CSV), bitácora e incidencias.
+- Viajes del día (asignar bus/chofer/andén, cancelar con notificación a pasajeros), personal, oficinas, cuentas bancarias, tipos de asiento, rutas destacadas, reportes (ingresos por día/ruta/canal/método/oficina/categoría, ocupación, *no-show*, CSV), bitácora e incidencias.
 
 **Superadministrador / auditor**
-- Cooperativas (con su administrador inicial), usuarios, marca (colores, logo, redes sociales, eslogan), reglas de negocio, textos legales y FAQ, temporadas globales, ciudades y terminales, bitácora global y bandeja de correos. El auditor solo lee.
+- Cooperativas (con su administrador inicial), usuarios, marca (colores, logo, redes sociales, eslogan), reglas de negocio, textos legales y FAQ, oficinistas de la ventanilla global, cupo de rutas destacadas, ciudades y terminales, bitácora global y bandeja de correos. El auditor solo lee.
 
 ---
 
