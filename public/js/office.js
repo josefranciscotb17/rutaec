@@ -79,9 +79,9 @@ function posForm() {
     <div class="frm mt"><div><label>Cédula</label><input name="cedula_${s.id}" inputmode="numeric" maxlength="10" pattern="\\d{10}" required data-change="posLookup" data-sid="${s.id}"></div><div><label>Nombres</label><input name="nombres_${s.id}" required></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required></div>
     ${paxCatFields(s.id, 'posCat')}<div><label>Correo (opcional)</label><input type="email" name="email_${s.id}"></div><div><label>Celular</label><input name="phone_${s.id}"></div></div></div>`)}
     <div class="row spread"><b>Total</b><b style="font-size:1.6rem" id="posTotal"></b></div>
-    <div class="frm mt"><div><label>Forma de pago</label><select name="method" data-change="posMethod"><option>EFECTIVO</option><option>TRANSFERENCIA</option><option>DEPOSITO</option><option>TARJETA</option></select></div>
+    <div class="frm mt"><div><label>Forma de pago</label><select name="method" data-change="posMethod"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option><option value="DEPOSITO">Depósito</option></select></div>
     <div id="cashBox"><label>Efectivo recibido</label><input name="received" type="number" step="0.01" min="0" data-input="posChange"><div class="small" id="posChange"></div></div>
-    <div id="refBox" class="hide"><label>N.º de referencia / autorización</label><input name="reference"></div></div>
+    <div id="refBox" class="hide"><label>N.º de referencia de la transferencia o depósito</label><input name="reference"></div></div>
     ${POS.session ? '' : html`<div class="alert warn mt">Tu caja está cerrada. <a href="#/office/cash">Ábrela</a> para cobrar en efectivo.</div>`}
     <button class="btn ok lg block mt">Cobrar y emitir boletos</button></form>`);
   posTotal();

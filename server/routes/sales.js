@@ -211,11 +211,12 @@ router.get('/office/trips/:id/seats', ...office, (req, res) => {
 
 router.post('/office/sale', ...office, (req, res) => {
   const b = req.body || {};
-  const method = ['EFECTIVO', 'TRANSFERENCIA', 'DEPOSITO', 'TARJETA'].includes(b.method) ? b.method : 'EFECTIVO';
+  if (b.method === 'TARJETA') throw httpError(400, 'El pago con tarjeta no está disponible: usa efectivo, transferencia o depósito', 'METHOD_DISABLED'); // HU-50: fuera del enunciado
+  const method = ['EFECTIVO', 'TRANSFERENCIA', 'DEPOSITO'].includes(b.method) ? b.method : 'EFECTIVO';
   const trip = core.getTrip(+b.tripId); if (!trip || !inScope(req.user, trip.coop_id)) throw httpError(404, 'Viaje no encontrado');
   const sess = openSession(req.user);
   if (method === 'EFECTIVO' && !sess) throw httpError(409, 'Abre tu caja antes de cobrar en efectivo', 'CASH_CLOSED');
-  if (['TRANSFERENCIA', 'DEPOSITO', 'TARJETA'].includes(method) && !String(b.reference || '').trim()) throw httpError(400, 'Ingresa el número de referencia / autorización');
+  if (['TRANSFERENCIA', 'DEPOSITO'].includes(method) && !String(b.reference || '').trim()) throw httpError(400, 'Ingresa el número de referencia de la transferencia o depósito');
   const out = tx(() => {
     const id = core.createOrder({ tripId: trip.id, from: b.from, to: b.to, passengers: b.passengers, buyerId: b.buyerId || null, channel: 'OFICINA', officeId: req.user.office_id, sellerId: req.user.id, expiresMinutes: 5 });
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
