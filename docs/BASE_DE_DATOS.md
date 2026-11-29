@@ -48,6 +48,8 @@ erDiagram
 - `tickets`: el solape de tramos por asiento se valida en la transacción de `createOrder` (no se puede expresar con un `UNIQUE` simple); `public_id` y `short_code` son únicos.
 - `orders.status`, `payments.status`, `tickets.status`, `trips.status`, `users.role`, `buses.status` usan `CHECK` con valores válidos.
 - `frequencies` único por `(coop, origen, destino, hora)`; `trips` único por `(frecuencia, fecha, hora)`.
+- `frequencies.group_id` y `resolution_number` son obligatorios (migración 005): una frecuencia pertenece a un solo grupo y la hoja de ruta del grupo solo usa sus frecuencias.
+- `frequency_stops.days` (7 caracteres 0/1, de lunes a domingo) indica qué días se detiene el bus en una parada intermedia; origen y destino operan siempre.
 - `fares(frequency_id, from_ord, to_ord)` es la matriz de tarifas por par de paradas.
 - `bus_seats.kind` (migración 004): `NORMAL`, `VIP`, `DISCAPACIDAD`, `TRIPULACION` o `BLOQUEADO`; los dos últimos tienen `sellable = 0`. Los asientos 1 y 2 son del chofer y el copiloto: la numeración de pasajeros empieza en 3. Con `has_bathroom` el generador quita los 2 últimos asientos del piso 1.
 - Con boletos vigentes en un bus se puede cambiar el `kind` de sus asientos, pero no agregar ni quitar asientos (no se renumera un boleto ya impreso).
