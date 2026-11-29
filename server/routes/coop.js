@@ -138,11 +138,13 @@ function genLayout({ floors = 1, rows, total_seats, cols = 4, aisle = 2, vip_row
   return out;
 }
 router.post('/coop/seat-templates/generate', write, (req, res) => res.json({ layout: genLayout(req.body || {}) }));
-crud('/coop/seat-templates', 'seat_templates', ['name', 'floors', 'rows', 'cols', 'layout'], {
+crud('/coop/seat-templates', 'seat_templates', ['name', 'floors', 'rows', 'cols', 'layout', 'has_bathroom', 'locked'], {
   order: 'name',
   extra: (t) => ({ ...t, layout: JSON.parse(t.layout), seats: JSON.parse(t.layout).length }),
-  validate: (b) => {
+  validate: (b, before) => {
     need(b.name, 'Indica el nombre');
+    b.has_bathroom = b.has_bathroom ? 1 : 0; b.locked = b.locked ? 1 : 0;
+    if (before && before.locked && db.prepare("SELECT 1 FROM tickets t JOIN bus_seats s ON s.id=t.seat_id JOIN buses bu ON bu.id=s.bus_id WHERE bu.template_id=? AND t.status IN ('VALIDO','ABORDADO') LIMIT 1").get(before.id)) throw httpError(409, 'La plantilla está bloqueada porque ya hay boletos vendidos');
     const l = typeof b.layout === 'string' ? JSON.parse(b.layout) : b.layout;
     if (!Array.isArray(l) || !l.length) throw httpError(400, 'El diseño está vacío');
     const labels = new Set(); for (const s of l) { if (labels.has(s.label)) throw httpError(400, `Etiqueta de asiento repetida: ${s.label}`); labels.add(s.label); }
@@ -154,16 +156,23 @@ function seatTypeId(cid, name) {
   if (!r) r = { id: db.prepare('INSERT INTO seat_types(coop_id,name,factor_pct) VALUES(?,?,100)').run(cid, name || 'Normal').lastInsertRowid };
   return r.id;
 }
-/** Sincroniza los asientos del bus con un diseño [{f,r,c,label,type|seat_type_id,sellable}] */
+const KINDS = ['NORMAL', 'VIP', 'DISCAPACIDAD', 'TRIPULACION', 'BLOQUEADO'];
+/** Tipo de asiento (HU-37): explícito en kind o deducido del tipo de tarifa; TRIPULACION y BLOQUEADO no se venden. */
+const seatKind = (s) => (KINDS.includes(s.kind) ? s.kind : s.sellable === 0 || s.sellable === false ? 'BLOQUEADO' : s.type === 'VIP' || s.type_name === 'VIP' ? 'VIP' : 'NORMAL');
+/** Sincroniza los asientos del bus con un diseño [{f,r,c,label,type|seat_type_id,kind}] */
 const syncSeats = tx((bus, layout) => {
   const existing = new Map(db.prepare('SELECT * FROM bus_seats WHERE bus_id=?').all(bus.id).map(s => [s.label, s]));
   const keep = new Set();
+  // Regla para no dañar datos: con boletos vigentes no se agregan ni quitan asientos (no se renumera un boleto impreso)
+  const sold = db.prepare("SELECT 1 FROM tickets t JOIN bus_seats s ON s.id=t.seat_id WHERE s.bus_id=? AND t.status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(bus.id);
+  const newLabels = new Set(layout.map(s => String(s.label)));
+  if (sold && (newLabels.size !== existing.size || [...newLabels].some(l => !existing.has(l)))) throw httpError(409, 'El bus tiene boletos vendidos; puedes cambiar el tipo de los asientos, pero no agregar ni quitar asientos. Crea un bus o plantilla nueva.');
   for (const s of layout) {
-    const tid = s.seat_type_id || seatTypeId(bus.coop_id, s.type), sell = s.sellable === 0 || s.sellable === false ? 0 : 1;
+    const kind = seatKind(s), tid = kind === 'VIP' ? seatTypeId(bus.coop_id, 'VIP') : (s.seat_type_id && s.type_name !== 'VIP' ? s.seat_type_id : seatTypeId(bus.coop_id, s.type && s.type !== 'VIP' ? s.type : 'Normal')), sell = ['TRIPULACION', 'BLOQUEADO'].includes(kind) ? 0 : 1;
     keep.add(String(s.label));
     const ex = existing.get(String(s.label));
-    if (ex) db.prepare('UPDATE bus_seats SET floor=?,row=?,col=?,seat_type_id=?,sellable=? WHERE id=?').run(s.f || s.floor || 1, s.r || s.row, s.c || s.col, tid, sell, ex.id);
-    else db.prepare('INSERT INTO bus_seats(bus_id,floor,row,col,label,seat_type_id,sellable) VALUES(?,?,?,?,?,?,?)').run(bus.id, s.f || s.floor || 1, s.r || s.row, s.c || s.col, String(s.label), tid, sell);
+    if (ex) db.prepare('UPDATE bus_seats SET floor=?,row=?,col=?,seat_type_id=?,sellable=?,kind=? WHERE id=?').run(s.f || s.floor || 1, s.r || s.row, s.c || s.col, tid, sell, kind, ex.id);
+    else db.prepare('INSERT INTO bus_seats(bus_id,floor,row,col,label,seat_type_id,sellable,kind) VALUES(?,?,?,?,?,?,?,?)').run(bus.id, s.f || s.floor || 1, s.r || s.row, s.c || s.col, String(s.label), tid, sell, kind);
   }
   for (const [label, ex] of existing) if (!keep.has(label)) {
     const used = db.prepare('SELECT 1 FROM tickets WHERE seat_id=? LIMIT 1').get(ex.id);
@@ -175,7 +184,7 @@ const syncSeats = tx((bus, layout) => {
 });
 
 /* ---------- Buses ---------- */
-const BUS_COLS = ['group_id', 'number', 'plate', 'color', 'year', 'chassis_brand', 'body_brand', 'model', 'amenities', 'status', 'tech_review_expires', 'registration_expires', 'template_id'];
+const BUS_COLS = ['group_id', 'number', 'plate', 'color', 'year', 'chassis_brand', 'body_brand', 'model', 'amenities', 'status', 'tech_review_expires', 'registration_expires', 'template_id', 'has_bathroom'];
 function busValidate(b, before, cid) {
   need(b.number, 'Indica el número de unidad');
   b.plate = String(b.plate || '').toUpperCase().trim();
@@ -186,6 +195,7 @@ function busValidate(b, before, cid) {
   }
   if (b.year && (b.year < 1990 || b.year > new Date().getFullYear() + 1)) throw httpError(400, 'Año inválido');
   b.status = ['ACTIVO', 'MANTENIMIENTO', 'BAJA'].includes(b.status) ? b.status : 'ACTIVO';
+  b.has_bathroom = b.has_bathroom === true || b.has_bathroom === 1 || b.has_bathroom === '1' ? 1 : 0;
   if (b.group_id) own('bus_groups', b.group_id, cid);
   if (db.prepare('SELECT 1 FROM buses WHERE plate=? AND id<>?').get(b.plate, before ? before.id : 0)) throw httpError(409, `La placa ${b.plate} ya está registrada`);
   if (db.prepare('SELECT 1 FROM buses WHERE coop_id=? AND number=? AND id<>?').get(cid, String(b.number), before ? before.id : 0)) throw httpError(409, `Ya existe la unidad N.º ${b.number}`);
@@ -196,7 +206,7 @@ router.get('/coop/buses', read, (req, res) => {
 router.post('/coop/buses', write, fkGuard((req, res) => {
   const cid = coopId(req), b = req.body || {}; busValidate(b, null, cid);
   const id = db.prepare(`INSERT INTO buses(coop_id,${BUS_COLS.join(',')}) VALUES(?,${BUS_COLS.map(() => '?').join(',')})`).run(cid, ...BUS_COLS.map(c => c === 'amenities' ? asJson(b[c]) : b[c] ?? null)).lastInsertRowid;
-  if (b.template_id) { const t = own('seat_templates', b.template_id, cid); syncSeats({ id, coop_id: cid }, JSON.parse(t.layout)); }
+  if (b.template_id) { const t = own('seat_templates', b.template_id, cid); syncSeats({ id, coop_id: cid }, JSON.parse(t.layout)); if (t.has_bathroom) db.prepare('UPDATE buses SET has_bathroom=1 WHERE id=?').run(id); }
   audit(req, 'create', 'buses', id, null, { number: b.number, plate: b.plate });
   res.status(201).json(db.prepare('SELECT * FROM buses WHERE id=?').get(id));
 }));

@@ -59,7 +59,7 @@ function seatMap(tripId, a, b, mineOrderId) {
       const t = tm.get(s.id);
       const status = !s.sellable ? 'bloqueado' : t ? (t.status === 'RESERVADO' ? (mineOrderId && t.order_id === mineOrderId ? 'mio' : 'reservado') : 'ocupado') : 'libre';
       const price = base == null ? null : priceTicket({ base, factorPct: s.factor_pct, seasonPct: sp }).base + fee;
-      return { id: s.id, label: s.label, floor: s.floor, row: s.row, col: s.col, type: s.type_name, factor_pct: s.factor_pct, status, price_cents: price, sellable: s.sellable };
+      return { id: s.id, label: s.label, floor: s.floor, row: s.row, col: s.col, type: s.type_name, kind: s.kind, factor_pct: s.factor_pct, status, price_cents: price, sellable: s.sellable };
     }),
   };
 }
