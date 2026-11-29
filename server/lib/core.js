@@ -33,6 +33,12 @@ function getTrip(id) {
   return t;
 }
 const stopAt = (trip, ord) => trip.stops.find(s => s.ord === ord);
+/** Parada actual del viaje según la hora (HU-42): la última parada cuya hora ya pasó, sin contar el destino. */
+function currentStop(trip, at = nowLocal()) {
+  const start = trip.started_at || trip.depart_at, gone = diffMinutes(at, start);
+  const passed = trip.stops.slice(0, -1).filter((s) => s.minutes <= gone);
+  return passed.length ? passed[passed.length - 1].ord : trip.stops[0].ord;
+}
 const departAtStop = (trip, ord) => addMinutes(trip.depart_at, stopAt(trip, ord).minutes);
 function fareFor(freqId, a, b) { const r = db.prepare('SELECT price_cents FROM fares WHERE frequency_id=? AND from_ord=? AND to_ord=?').get(freqId, a, b); return r ? r.price_cents : null; }
 /** Temporadas y recargos retirados en la v0.6.0 (HU-50, no están en el enunciado): el ajuste es siempre 0. */
@@ -212,4 +218,4 @@ function ordersWithTickets(where, params) {
   }
   return orders;
 }
-module.exports = { resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
+module.exports = { resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, currentStop, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };

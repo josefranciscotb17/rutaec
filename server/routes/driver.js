@@ -107,8 +107,12 @@ router.post('/driver/trips/:id/alight', ...crew, (req, res) => {
 });
 router.post('/driver/sale', ...crew, (req, res) => {
   const b = req.body || {}, t = myTrip(req, b.tripId);
+  // Parada real de abordaje (HU-42): la actual según la hora, o la que corrige el chofer
+  const boarding = b.boarding_ord != null && b.boarding_ord !== '' ? +b.boarding_ord : core.currentStop(t);
+  if (!core.stopAt(t, boarding) || !(boarding < +b.to)) throw httpError(400, 'La parada de abordaje no es válida para este tramo');
   const id = tx(() => {
-    const oid = core.createOrder({ tripId: t.id, from: b.from, to: b.to, passengers: b.passengers, channel: 'RUTA', sellerId: req.user.id, expiresMinutes: 5 });
+    const oid = core.createOrder({ tripId: t.id, from: boarding, to: b.to, passengers: b.passengers, channel: 'RUTA', sellerId: req.user.id, expiresMinutes: 5 });
+    db.prepare('UPDATE tickets SET boarding_ord=? WHERE order_id=?').run(boarding, oid);
     const o = db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
     db.prepare("INSERT INTO payments(order_id,method,amount_cents,status,reviewed_by,reviewed_at,created_at) VALUES(?, 'EFECTIVO', ?, 'APROBADO', ?, ?, ?)").run(oid, o.total_cents, req.user.id, nowLocal(), nowLocal());
     core.issueTickets(oid, req.user.id, 'EFECTIVO');
