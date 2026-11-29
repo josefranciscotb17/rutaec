@@ -37,7 +37,7 @@ erDiagram
 | Configuración | `settings` (clave/valor JSON: marca, reglas, textos legales) |
 | Geografía | `provinces`, `cities`, `terminals` |
 | Organización | `cooperatives`, `offices`, `bank_accounts`, `users` (5 roles: SUPERADMIN, COOP_ADMIN, OFFICE, BUS con `crew_position`, CLIENT) |
-| Flota | `bus_groups`, `buses`, `seat_types`, `seat_templates`, `bus_seats` |
+| Flota | `bus_groups`, `buses` (`has_bathroom`), `seat_types`, `seat_templates` (`has_bathroom`, `locked`), `bus_seats` (`kind`), `bus_photos` |
 | Operación | `frequencies`, `frequency_stops`, `fares`, `season_rules`, `route_sheets`, `route_sheet_entries`, `trips` |
 | Ventas | `passengers`, `orders`, `tickets`, `payments`, `cash_sessions`, `print_jobs` |
 | Control | `scan_events`, `incidents`, `ratings` |
@@ -49,6 +49,10 @@ erDiagram
 - `orders.status`, `payments.status`, `tickets.status`, `trips.status`, `users.role`, `buses.status` usan `CHECK` con valores válidos.
 - `frequencies` único por `(coop, origen, destino, hora)`; `trips` único por `(frecuencia, fecha, hora)`.
 - `fares(frequency_id, from_ord, to_ord)` es la matriz de tarifas por par de paradas.
+- `bus_seats.kind` (migración 004): `NORMAL`, `VIP`, `DISCAPACIDAD`, `TRIPULACION` o `BLOQUEADO`; los dos últimos tienen `sellable = 0`. Los asientos 1 y 2 son del chofer y el copiloto: la numeración de pasajeros empieza en 3. Con `has_bathroom` el generador quita los 2 últimos asientos del piso 1.
+- Con boletos vigentes en un bus se puede cambiar el `kind` de sus asientos, pero no agregar ni quitar asientos (no se renumera un boleto ya impreso).
+- `bus_photos`: galería de hasta 6 fotos por bus; `buses.photo` se conserva como portada.
+- Todo bus pertenece a un grupo de su misma cooperativa (disparadores `buses_group_ins` y `buses_group_upd`).
 - `payments`: detección de duplicados por `proof_hash` y por `(banco, referencia, monto)` en la lógica de subida.
 
 ## Datos de demostración
