@@ -375,3 +375,22 @@ test('venta en ruta guarda la parada real de abordaje (HU-42)', async () => {
   assert.ok(man.tickets.some((t) => t.boarded_at_stop === man0.trip.stops[1].city), 'el manifiesto muestra «Subió en»');
   const html = await api('GET', `/api/manifest/${trip.id}`, { token: drv }); assert.match(html.data, /Subió en/);
 });
+
+test('datos sensibles: auditoría y respuestas sin fecha de nacimiento ni carné en claro (HU-45)', async () => {
+  const off = await login('oficina2.andina@rutaec.test');
+  const date = util.addDays(util.today(), 7), t = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data[0];
+  const seat = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.find((s) => s.status === 'libre');
+  const ced = util.makeCedula('171717171');
+  const pax = { seatId: seat.id, cedula: ced, nombres: 'Dato', apellidos: 'Sensible', birth_date: '1988-07-14', conadis_number: '1799887766', conadis_declared: true };
+  await api('POST', '/api/office/cash/open', { token: off, body: { opening_cents: 0 } });
+  const sale = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'EFECTIVO', passengers: [pax] } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data)); assert.equal(sale.data.tickets[0].category, 'DISCAPACIDAD');
+  assert.doesNotMatch(JSON.stringify(sale.data), /1988-07-14|1799887766/, 'la respuesta de la venta no trae los datos');
+  const look = (await api('GET', `/api/office/passenger?cedula=${ced}`, { token: off })).data;
+  assert.equal(look.birth_date, undefined); assert.equal(look.conadis_masked, '******7766');
+  const { audit, redact } = require('../server/lib/notify');
+  audit({ user: null, ip: '127.0.0.1' }, 'PRUEBA_LOPDP', 'passengers', 1, null, { cedula: ced, birth_date: '1988-07-14', conadis_number: '1799887766', password: 'x' });
+  const all = db.prepare('SELECT before, after FROM audit_logs').all().map((r) => `${r.before} ${r.after}`).join(' ');
+  for (const secret of ['1988-07-14', '1799887766', ced]) assert.ok(!all.includes(secret), `la auditoría no contiene ${secret} en claro`);
+  assert.equal(redact({ a: { cedula: '1712345678' } }).a.cedula, '******5678');
+});
