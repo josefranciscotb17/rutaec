@@ -335,7 +335,8 @@ router.get('/coop/terminals', read, (req, res) => res.json(db.prepare('SELECT t.
 function sheetInputs(cid, b) {
   const group = own('bus_groups', b.group_id, cid);
   const buses = db.prepare("SELECT id,number FROM buses WHERE coop_id=? AND group_id=? AND status='ACTIVO' ORDER BY number+0, number").all(cid, group.id);
-  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND active=1 ORDER BY depart_time,id').all(cid);
+  // La hoja de ruta de un grupo solo usa las frecuencias de ese grupo (relación grupo ↔ frecuencias ↔ buses, HU-39)
+  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND group_id=? AND active=1 ORDER BY depart_time,id').all(cid, group.id);
   if (Array.isArray(b.frequency_ids) && b.frequency_ids.length) freqs = b.frequency_ids.map(id => freqs.find(f => f.id === +id)).filter(Boolean);
   const drivers = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='CHOFER' AND active=1 ORDER BY id").all(cid);
   const assistants = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='AYUDANTE' AND active=1 ORDER BY id").all(cid);
