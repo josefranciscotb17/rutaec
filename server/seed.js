@@ -235,9 +235,8 @@ async function run({ force = false } = {}) {
 
     // Los viajes de días pasados se cierran una vez cargadas sus ventas históricas
     db.prepare(`UPDATE trips SET status='FINALIZADO', started_at=depart_at, finished_at=datetime(depart_at, '+' || (SELECT duration_min FROM frequencies f WHERE f.id=trips.frequency_id) || ' minutes') WHERE date < ?`).run(T);
-    // Calificaciones, incidencias y avisos
+    // Incidencias y avisos (las calificaciones se retiraron en la v0.6.0, HU-50)
     const past = db.prepare("SELECT id FROM trips WHERE status='FINALIZADO' ORDER BY id LIMIT 12").all();
-    past.forEach((t, i) => ins('INSERT OR IGNORE INTO ratings(trip_id,user_id,stars,comment,created_at) VALUES(?,?,?,?,?)', t.id, clients[i % clients.length], 3 + (i % 3), pick(['Puntual y cómodo', 'Buen servicio', 'El bus salió con retraso pero el trato fue excelente', 'Todo bien']), nowLocal()));
     if (past[0]) ins("INSERT INTO incidents(trip_id,user_id,kind,detail,created_at) VALUES(?,?,?,?,?)", past[0].id, null, 'RETRASO', 'Tráfico en la vía por derrumbe, 25 minutos de demora', nowLocal());
     ins("INSERT INTO notifications(user_id,title,body,link,created_at) VALUES(?,?,?,?,?)", clients[0], 'Bienvenido a RutaEC', 'Tu cuenta de demostración está lista. Busca un viaje y prueba el flujo completo de compra.', '#/', nowLocal());
     // Caja de ayer cerrada (ejemplo para el historial)
