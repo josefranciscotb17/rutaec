@@ -33,6 +33,7 @@ route('/', async () => {
     <div><label>Fecha de viaje</label><input type="date" name="date" min="${t}" max="${addD(t, 90)}" value="${t}" required></div>
     <div><label>Pasajeros</label><select name="pax">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => html`<option>${n}</option>`)}</select></div>
     <button class="btn acc lg">Buscar</button></form></section>
+    ${cat.featured && cat.featured.length ? html`<h2>Rutas destacadas</h2><div class="grid g3 mb">${cat.featured.map((r) => html`<a class="card feat" style="color:inherit;border-left:5px solid ${r.color}" href="#/search?origin=${r.origin_id}&dest=${r.dest_id}&date=${addD(t, 1)}&coop=${r.coop_id}">${coopLogo(r.logo, r.coop || r.coop_name, r.color, 40)}<div><h3 style="margin:0">${r.origin} → ${r.dest}</h3><p class="small muted" style="margin:4px 0 0">${r.coop || r.coop_name} · sale ${r.depart_time}</p></div></a>`)}</div>` : ''}
     <h2>Rutas populares</h2><div class="row mb">${popular.map(([a, b]) => html`<a class="btn sec" href="#/search?origin=${cityId(a)}&dest=${cityId(b)}&date=${addD(t, 1)}">${a} → ${b}</a>`)}</div>
     <div class="grid g3"><div class="card feat"><div class="ic">🎫</div><div><h3>Boleto con QR</h3><p class="muted small">Abre tu boleto en el celular o descárgalo en PDF. El chofer lo escanea al abordar.</p></div></div>
     <div class="card feat"><div class="ic">💺</div><div><h3>Elige tu asiento</h3><p class="muted small">Mapa interactivo del bus real que te llevará, por tramo de viaje.</p></div></div>

@@ -307,3 +307,22 @@ test('frecuencias por grupo y paradas por día (HU-39)', async () => {
   const directa = await api('POST', '/api/coop/frequencies', { token: g, body: { group_id: gb.data.id, resolution_number: 'ANT-2026-0999', kind: 'DIRECTA', depart_time: '21:00', duration_min: 300, stops: [{ terminal_id: tid('Cuenca'), km: 0 }, { terminal_id: tid('Machala'), minutes: 120, km: 80 }, { terminal_id: tid('Guayaquil'), km: 250 }], auto_fare_cents: 900 } });
   assert.equal(directa.status, 400, 'una directa no lleva paradas intermedias');
 });
+
+test('rutas destacadas con cupo fijado por el Administrador (HU-40)', async () => {
+  const sa = await login('admin@rutaec.test'), g = await login('gerente.costaazul@rutaec.test');
+  const cid = db.prepare("SELECT coop_id FROM users WHERE email='gerente.costaazul@rutaec.test'").get().coop_id;
+  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: g, body: { featured_limit: 5 } })).status, 403, 'la cooperativa no fija su cupo');
+  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: sa, body: { featured_limit: 2 } })).status, 200);
+  const fr = (await api('GET', '/api/coop/frequencies', { token: g })).data.filter((f) => f.active);
+  assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[0].id } })).status, 201);
+  assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[1].id } })).status, 201);
+  const third = await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[2].id } });
+  assert.equal(third.status, 422); assert.equal(third.data.error, 'Alcanzaste el límite de 2 rutas destacadas permitido por el administrador');
+  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: sa, body: { featured_limit: 1 } })).status, 409, 'no se baja el cupo por debajo de lo usado');
+  assert.throws(() => db.prepare('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)').run(cid, fr[2].id), /FEATURED_LIMIT/, 'la base repite la regla');
+  const other = db.prepare('SELECT id FROM frequencies WHERE coop_id<>? LIMIT 1').get(cid).id;
+  assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: other } })).status, 404, 'no destaca frecuencias de otra cooperativa');
+  const cat = (await api('GET', '/api/catalog')).data;
+  assert.ok(cat.featured.filter((x) => x.coop_id === cid).length === 2 && cat.featured.length >= 3, 'la portada muestra las destacadas (incluida la del seed)');
+  assert.equal((await api('DELETE', `/api/coop/featured-routes/${fr[0].id}`, { token: g })).status, 200);
+});

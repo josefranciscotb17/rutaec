@@ -332,6 +332,30 @@ router.delete('/coop/frequencies/:id', write, fkGuard((req, res) => {
 }));
 router.get('/coop/terminals', read, (req, res) => res.json(db.prepare('SELECT t.id,t.name,t.address,c.name AS city,c.id AS city_id,p.name AS province FROM terminals t JOIN cities c ON c.id=t.city_id JOIN provinces p ON p.id=c.province_id ORDER BY c.name').all()));
 
+/* ---------- Rutas destacadas (HU-40): dentro del cupo que fija el Administrador ---------- */
+const featuredState = (cid) => ({
+  limit: db.prepare('SELECT featured_limit l FROM cooperatives WHERE id=?').get(cid).l,
+  items: db.prepare('SELECT frequency_id FROM featured_routes WHERE coop_id=? ORDER BY created_at').all(cid).map((r) => r.frequency_id),
+});
+router.get('/coop/featured-routes', read, (req, res) => { const s = featuredState(coopId(req)); res.json({ ...s, used: s.items.length }); });
+router.post('/coop/featured-routes', write, (req, res) => {
+  const cid = coopId(req), f = own('frequencies', req.body && req.body.frequency_id, cid);
+  tx(() => {
+    const s = featuredState(cid);
+    if (s.items.includes(f.id)) return;
+    if (s.items.length >= s.limit) throw httpError(422, `Alcanzaste el límite de ${s.limit} rutas destacadas permitido por el administrador`, 'FEATURED_LIMIT');
+    db.prepare('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)').run(cid, f.id); // el disparador repite la regla en la base
+  })();
+  audit(req, 'create', 'featured_routes', f.id);
+  const s = featuredState(cid); res.status(201).json({ ...s, used: s.items.length });
+});
+router.delete('/coop/featured-routes/:frequency_id', write, (req, res) => {
+  const cid = coopId(req);
+  db.prepare('DELETE FROM featured_routes WHERE coop_id=? AND frequency_id=?').run(cid, +req.params.frequency_id);
+  audit(req, 'delete', 'featured_routes', req.params.frequency_id);
+  const s = featuredState(cid); res.json({ ...s, used: s.items.length });
+});
+
 /* ---------- Hojas de ruta (rotación) ---------- */
 function sheetInputs(cid, b) {
   const group = own('bus_groups', b.group_id, cid);

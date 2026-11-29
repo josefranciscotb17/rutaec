@@ -113,6 +113,9 @@
 | `PUT` | `/api/coop/frequencies/:id` | Cooperativa |
 | `DELETE` | `/api/coop/frequencies/:id` | Cooperativa |
 | `GET` | `/api/coop/terminals` | Cooperativa |
+| `GET` | `/api/coop/featured-routes` | Cooperativa |
+| `POST` | `/api/coop/featured-routes` | Cooperativa |
+| `DELETE` | `/api/coop/featured-routes/:frequency_id` | Cooperativa |
 | `POST` | `/api/coop/route-sheets/preview` | Cooperativa |
 | `POST` | `/api/coop/route-sheets` | Cooperativa |
 | `GET` | `/api/coop/route-sheets` | Cooperativa |
@@ -163,6 +166,7 @@
 | `POST` | `/api/admin/logo` | Administrador |
 | `GET` | `/api/admin/cooperatives` | Administrador |
 | `POST` | `/api/admin/cooperatives` | Administrador |
+| `PUT` | `/api/admin/cooperatives/:id/featured-limit` | Administrador |
 | `PUT` | `/api/admin/cooperatives/:id` | Administrador |
 | `GET` | `/api/admin/geo` | Administrador |
 | `POST` | `/api/admin/cities` | Administrador |

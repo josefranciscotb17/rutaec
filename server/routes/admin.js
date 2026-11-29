@@ -30,7 +30,7 @@ router.put('/admin/settings', sa, (req, res) => {
 router.post('/admin/logo', sa, imageUpload, (req, res) => { const u = saveImage(req.file); S.set('logo', u); audit(req, 'update', 'settings', 'logo'); res.json({ logo: u }); });
 
 /* ---- Cooperativas ---- */
-router.get('/admin/cooperatives', sa, (req, res) => res.json(db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM buses WHERE coop_id=c.id) buses, (SELECT COUNT(*) FROM users WHERE coop_id=c.id) users FROM cooperatives c ORDER BY c.name`).all()));
+router.get('/admin/cooperatives', sa, (req, res) => res.json(db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM buses WHERE coop_id=c.id) buses, (SELECT COUNT(*) FROM users WHERE coop_id=c.id) users, (SELECT COUNT(*) FROM featured_routes WHERE coop_id=c.id) featured_used FROM cooperatives c ORDER BY c.name`).all()));
 router.post('/admin/cooperatives', sa, (req, res) => {
   const b = req.body || {}; need(b.name, 'Indica el nombre'); need(b.ruc, 'Indica el RUC de la cooperativa');
   if (!validRuc(b.ruc)) throw httpError(400, 'RUC inválido (13 dígitos terminados en 001)');
@@ -49,6 +49,16 @@ router.post('/admin/cooperatives', sa, (req, res) => {
   })();
   audit(req, 'create', 'cooperatives', id, null, { name: b.name });
   res.status(201).json({ id, admin_temp_password: pass });
+});
+/* Rutas destacadas (HU-40): el Administrador fija el cupo; la cooperativa elige cuáles destacar */
+router.put('/admin/cooperatives/:id/featured-limit', sa, (req, res) => {
+  const c = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'Cooperativa no encontrada');
+  const n = Math.round(+(req.body && req.body.featured_limit)); if (!(n >= 0 && n <= 20)) throw httpError(400, 'El cupo debe estar entre 0 y 20');
+  const used = db.prepare('SELECT COUNT(*) n FROM featured_routes WHERE coop_id=?').get(c.id).n;
+  if (n < used) throw httpError(409, `La cooperativa tiene ${used} rutas destacadas; pide que retire algunas antes de bajar el cupo`);
+  db.prepare('UPDATE cooperatives SET featured_limit=? WHERE id=?').run(n, c.id);
+  audit(req, 'update', 'cooperatives', c.id, { featured_limit: c.featured_limit }, { featured_limit: n });
+  res.json({ featured_limit: n, used });
 });
 router.put('/admin/cooperatives/:id', sa, (req, res) => {
   const c = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'No encontrada');
