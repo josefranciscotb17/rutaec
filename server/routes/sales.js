@@ -167,13 +167,14 @@ router.get('/orders/:id/pdf', requireAuth, async (req, res) => {
 });
 async function printTickets(req, res, ids) {
   const tickets = ids.map(core.ticketFull);
-  const width = +req.query.w === 58 ? 58 : 80, reprint = req.query.reprint === '1';
-  let copy = 1;
+  const reprint = req.query.reprint === '1';
   for (const t of tickets) {
-    copy = db.prepare("SELECT COUNT(*)+1 n FROM print_jobs WHERE ticket_id=? AND doc_type='BOLETO'").get(t.id).n;
+    const copy = db.prepare("SELECT COUNT(*)+1 n FROM print_jobs WHERE ticket_id=? AND doc_type='BOLETO'").get(t.id).n;
     db.prepare('INSERT INTO print_jobs(ticket_id,order_id,doc_type,user_id,copy_n,reason,created_at) VALUES(?,?,?,?,?,?,?)').run(t.id, t.order_id, 'BOLETO', req.user.id, copy, req.query.reason || (reprint ? 'Reimpresión' : null), nowLocal());
   }
-  res.type('html').send(await docs.thermalHtml(tickets, base(req), { width, auto: req.query.auto === '1', copy, reprint: reprint || copy > 1 }));
+  // Impresión térmica 58/80 mm retirada en la v0.6.0 (HU-50): la ventanilla imprime el mismo boleto PDF A5 que recibe el cliente
+  res.type('application/pdf'); res.setHeader('Content-Disposition', 'inline; filename="boletos.pdf"');
+  await docs.ticketPdf(tickets, base(req), res);
 }
 const office = [requireAuth, requireRole('OFFICE', 'COOP_ADMIN')];
 router.get('/tickets/:id/print', ...office, async (req, res) => { const t = ticketAccess(req, req.params.id); await printTickets(req, res, [t.id]); });

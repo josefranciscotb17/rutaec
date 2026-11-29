@@ -75,7 +75,7 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 - **Cola de pagos por validar** con visor del comprobante, aprobar/rechazar con motivo (notifica al cliente).
 - Búsqueda de órdenes (código, cédula, nombre, N.º de boleto, código QR), cobro de reservas, anulación (con permiso) y **reimpresión auditada**.
 - **Caja**: apertura, arqueo, cierre con diferencia e impresión A4. Manifiestos de pasajeros imprimibles.
-- **Impresión en tu impresora**: boleto/nota de venta térmico **58/80 mm** (vista previa + diálogo del sistema), PDF A5 y documentos A4. Ver `docs/IMPRESION.md`.
+- **Impresión en tu impresora**: boleto en PDF A5 con QR y documentos A4 (la impresión térmica 58/80 mm se retiró en la v0.6.0). Ver `docs/IMPRESION.md`.
 
 **Chofer / ayudante**
 - Lista de viajes, **escáner QR con la cámara** (jsQR) y código manual; resultados *válido / ya usado / otro viaje / anulado / sin pago / inválido* con sonido y vibración; alerta de documento si el pasajero tiene descuento.
@@ -107,7 +107,7 @@ El QR contiene `BASE_URL/v/<código>`; al escanearlo con la cámara del celular 
 server/            Node + Express 4 + SQLite (node:sqlite)
   index.js         Servidor, seguridad (helmet/CSP, rate-limit), página pública /v/:codigo
   schema.sql       Esquema (32 tablas)           seed.js  Datos de demostración
-  lib/             util, settings, auth (JWT/RBAC), core (reservas, precios, asientos), rotation, docs (PDF/QR/térmico)
+  lib/             util, settings, auth (JWT/RBAC), core (reservas, precios, asientos), rotation, docs (PDF/QR)
   routes/          public, auth, sales (cliente+oficina+caja), driver, coop, admin
 public/            SPA sin build (HTML + JS vanilla + CSS), PWA (manifest, service worker)
 tests/             Pruebas con node:test (unitarias + API completa)

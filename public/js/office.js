@@ -1,8 +1,6 @@
 /* Oficinista: panel, punto de venta, validación de pagos, órdenes, caja y salidas */
 'use strict';
 const OFF = ['OFFICE', 'COOP_ADMIN'];
-const pw = () => (App.user.office && App.user.office.printer_width) || 80;
-const autoPrint = () => !App.user.office || App.user.office.auto_print;
 /* Ventanilla global (HU-48): el oficinista ve todas las cooperativas y puede filtrar por una */
 const isGlobal = () => App.user.role === 'OFFICE';
 const coopChip = (t) => (t.coop_name ? html`<span class="chip" style="background:${t.coop_color || 'var(--primary)'};color:#fff">${t.coop_name}</span>` : '');
@@ -112,10 +110,10 @@ App.A.posSell = async (f) => {
 function saleDone(r) {
   modal('Venta registrada', html`<div class="center"><div style="font-size:3rem">✅</div><h2>${money(r.total_cents)}</h2><p>Orden <b>${r.code}</b> · ${r.tickets.length} boleto(s)</p>${r.change_cents ? html`<div class="alert warn" style="font-size:1.3rem">Cambio: <b>${money(r.change_cents)}</b></div>` : ''}
     <div class="row" style="justify-content:center"><button class="btn lg" data-act="prOrder" data-id="${r.id}">🖨️ Imprimir boletos</button><button class="btn sec" data-act="orderPdf" data-id="${r.id}">PDF A5</button><button class="btn ghost" data-act="closeModal">Nueva venta</button></div></div>`, { onclose: () => posDraw() });
-  if (autoPrint()) openPrint(`/orders/${r.id}/print`, `&w=${pw()}&auto=1`);
+  openPrint(`/orders/${r.id}/print`); // boletos en PDF A5 (HU-50)
 }
-App.A.prOrder = (el) => openPrint(`/orders/${el.dataset.id}/print`, `&w=${pw()}&auto=1`);
-App.A.prTicket = (el) => openPrint(`/tickets/${el.dataset.id}/print`, `&w=${pw()}&auto=1&reprint=${el.dataset.re || 0}`);
+App.A.prOrder = (el) => openPrint(`/orders/${el.dataset.id}/print`);
+App.A.prTicket = (el) => openPrint(`/tickets/${el.dataset.id}/print`, `&reprint=${el.dataset.re || 0}`);
 
 /* ---------- Validación de pagos ---------- */
 route('/office/payments', async () => { await drawPayments(); every(drawPayments, 20000); }, OFF);

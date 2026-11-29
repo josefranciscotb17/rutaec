@@ -58,7 +58,7 @@ test('flujo completo: buscar → reservar → comprobante → aprobar → boleto
   const png2 = await api('GET', `/api/tickets/${t.id}/qr.png`, { token: tok, raw: true }); assert.equal(png2.headers.get('content-type'), 'image/png');
   const pdf = await api('GET', `/api/tickets/${t.id}/pdf`, { token: tok, raw: true }); assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(Buffer.from(await pdf.arrayBuffer()).slice(0, 4).toString(), '%PDF');
-  const html = await api('GET', `/api/tickets/${t.id}/print?w=80`, { token: off }); assert.equal(html.status, 200); assert.match(html.data, /<img/);
+  const prn = await api('GET', `/api/tickets/${t.id}/print`, { token: off, raw: true }); assert.equal(prn.status, 200); assert.equal(prn.headers.get('content-type'), 'application/pdf', 'la ventanilla imprime el boleto PDF A5 (HU-50)');
   assert.equal((await api('GET', `/api/tickets/${t.id}/print`, { token: tok })).status, 403, 'el cliente no imprime por la ruta de oficina');
   // QR público
   const row = db.prepare('SELECT public_id||qr_tag AS code FROM tickets WHERE id=?').get(t.id);
