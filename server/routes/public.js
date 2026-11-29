@@ -22,6 +22,12 @@ router.get('/catalog', (req, res) => {
     chassis: db.prepare("SELECT DISTINCT chassis_brand v FROM buses WHERE chassis_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     bodies: db.prepare("SELECT DISTINCT body_brand v FROM buses WHERE body_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     seat_types: db.prepare('SELECT DISTINCT name FROM seat_types ORDER BY name').all().map(r => r.name),
+    // Rutas destacadas (HU-40): frecuencias activas de cooperativas activas, en el orden en que se destacaron
+    featured: db.prepare(`SELECT fr.frequency_id, f.depart_time, c.id AS coop_id, c.short_name AS coop, c.name AS coop_name, c.color, c.logo,
+        co.id AS origin_id, co.name AS origin, cd.id AS dest_id, cd.name AS dest
+      FROM featured_routes fr JOIN frequencies f ON f.id=fr.frequency_id JOIN cooperatives c ON c.id=fr.coop_id
+      JOIN terminals tox ON tox.id=f.origin_terminal_id JOIN cities co ON co.id=tox.city_id JOIN terminals tdx ON tdx.id=f.dest_terminal_id JOIN cities cd ON cd.id=tdx.city_id
+      WHERE f.active=1 AND c.active=1 ORDER BY fr.created_at, fr.frequency_id`).all(),
   });
 });
 

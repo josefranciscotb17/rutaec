@@ -135,6 +135,16 @@ App.A.shDelete = async (el) => { if (!(await confirmBox('Eliminar borrador', '¿
 
 /* ---------- Frecuencias y tarifas ---------- */
 let FQ = null;
+/* ---------- Rutas destacadas (HU-40) ---------- */
+route('/coop/featured', async () => {
+  const [st, list] = await Promise.all([api('/coop/featured-routes'), api('/coop/frequencies')]);
+  const on = new Set(st.items), full = st.used >= st.limit;
+  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. El cupo lo fija el Administrador de la plataforma.</p>
+    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} usadas</b>${full ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
+    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa aún no tiene cupo de rutas destacadas. Solicítalo al Administrador.</div>` : ''}
+    ${list.filter((f) => f.active).map((f) => html`<label class="row" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer"><input type="checkbox" style="width:auto" data-change="featToggle" data-id="${f.id}" ${on.has(f.id) ? raw('checked') : ''} ${!on.has(f.id) && full || !canWrite() ? raw('disabled') : ''}><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></label>`)}</div>`);
+}, CO);
+App.A.featToggle = async (el) => { try { await api(el.checked ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: el.checked ? 'POST' : 'DELETE', body: el.checked ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
 route('/coop/frequencies', async () => {
   const [list, terms, groups] = await Promise.all([api('/coop/frequencies'), api('/coop/terminals'), api('/coop/bus-groups')]);
   FQ = { list, terms, groups };
