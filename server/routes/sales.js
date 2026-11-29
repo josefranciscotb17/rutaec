@@ -305,10 +305,12 @@ router.post('/office/tickets/:id/void', ...office, (req, res) => {
   audit(req, 'TICKET_VOID', 'ticket', t.id, { status: t.status }, { reason });
   res.json({ ok: true });
 });
-/** Autocompleta pasajero por cédula (solo personal de la cooperativa) */
+/** Autocompleta pasajero por cédula. Nunca devuelve la fecha de nacimiento ni el carné completo (LOPDP, HU-45). */
 router.get('/office/passenger', ...office, (req, res) => {
-  const p = db.prepare('SELECT cedula,nombres,apellidos,email,phone,category FROM passengers WHERE cedula=?').get(String(req.query.cedula || '').trim());
-  res.json(p || null);
+  const p = db.prepare('SELECT cedula,nombres,apellidos,email,phone,category,conadis_number FROM passengers WHERE cedula=?').get(String(req.query.cedula || '').trim());
+  if (!p) return res.json(null);
+  const { conadis_number, ...rest } = p;
+  res.json({ ...rest, conadis_masked: conadis_number ? '******' + String(conadis_number).slice(-4) : null });
 });
 router.get('/office/lookup', ...office, (req, res) => {
   const sp = [], w = scopeSql(req, 'o.coop_id', sp), q = String(req.query.q || '').trim().replace(/^.*\/v\//, '');
