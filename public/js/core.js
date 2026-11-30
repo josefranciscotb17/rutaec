@@ -57,7 +57,26 @@ async function blobUrl(path) {
   if (!res.ok) throw new Error('No se pudo cargar el archivo');
   return URL.createObjectURL(await res.blob());
 }
+/* ---- Validaciones en los formularios (HU-51): mismas reglas que server/lib/util.js, aplicadas por nombre de campo ---- */
+const waNum = (n) => { const d = String(n || '').replace(/\D/g, ''); return d.startsWith('0') ? '593' + d.slice(1) : d; }; // enlace wa.me con código de país
+const FIELD_RULES = [
+  [/^(phone|whatsapp|support_phone)(_\d+)?$/, { inputmode: 'numeric', maxlength: '10', pattern: '09[0-9]{8}', placeholder: '09XXXXXXXX', title: 'Celular de 10 dígitos que empieza con 09' }],
+  [/^(cedula|license)(_\d+)?$/, { inputmode: 'numeric', maxlength: '10', pattern: '[0-9]{10}', title: 'Cédula de 10 dígitos' }],
+  [/^(email|support_email|admin_email)(_\d+)?$/, { type: 'email', maxlength: '120', title: 'Correo válido, por ejemplo nombre@dominio.com' }],
+  [/^(nombres|apellidos|admin_nombres|admin_apellidos)(_\d+)?$/, { pattern: "[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ' .\\-]{1,59}", maxlength: '60', title: 'Solo letras, espacios, apóstrofo, punto o guion' }],
+  [/^holder_id$/, { inputmode: 'numeric', maxlength: '13', pattern: '[0-9]{10}([0-9]{3})?', title: 'Cédula (10 dígitos) o RUC (13 dígitos)' }],
+  [/^ruc$/, { inputmode: 'numeric', maxlength: '13', pattern: '[0-9]{10}001', title: 'RUC de 13 dígitos terminado en 001' }],
+  [/^(facebook|instagram|tiktok|twitter|youtube|website)$/, { type: 'url', placeholder: 'https://…', title: 'Enlace que empieza con https://' }],
+  [/^year$/, { max: String(new Date().getFullYear() + 1), min: '1990' }],
+];
+function fortify(root) {
+  $$('input[name]', root).forEach((el) => {
+    if (el.readOnly || ['hidden', 'checkbox', 'radio', 'file', 'color', 'date', 'time'].includes(el.type)) return;
+    for (const [re, attrs] of FIELD_RULES) if (re.test(el.name)) { for (const [k, v] of Object.entries(attrs)) if (!el.hasAttribute(k) || k === 'pattern' || k === 'title') el.setAttribute(k, v); break; }
+  });
+}
 function hydrate(root) {
+  fortify(root);
   $$('img[data-src]', root).forEach(async (img) => { try { img.src = await blobUrl(img.dataset.src); img.removeAttribute('data-src'); } catch (e) { img.alt = 'no disponible'; } });
 }
 const withToken = (p) => `/api${p}${p.includes('?') ? '&' : '?'}token=${encodeURIComponent(App.token || '')}`;

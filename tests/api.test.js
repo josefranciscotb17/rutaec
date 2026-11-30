@@ -34,7 +34,7 @@ test('flujo completo: buscar → reservar → comprobante → aprobar → boleto
   const card = s.data.find(x => x.free_seats >= 3);
   const seats = (await api('GET', `/api/trips/${card.trip_id}/seats?from=${card.from_ord}&to=${card.to_ord}`)).data.seats.filter(x => x.status === 'libre').slice(0, 2);
   const tok = await login('cliente@rutaec.test');
-  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba' + i, email: `p${i}@example.com`, birth_date: i ? '2016-03-10' : '1990-03-10' });
+  const mk = (seat, i) => ({ seatId: seat.id, cedula: util.makeCedula('1720' + (30000 + i * 7 + Date.now() % 1000).toString().slice(0, 5)), nombres: 'Pasajero', apellidos: 'Prueba ' + 'ABCDEFGHIJ'[i], email: `p${i}@example.com`, birth_date: i ? '2016-03-10' : '1990-03-10' });
   const o = await api('POST', '/api/orders', { token: tok, body: { tripId: card.trip_id, from: card.from_ord, to: card.to_ord, passengers: seats.map(mk) } });
   assert.equal(o.status, 201, JSON.stringify(o.data)); assert.equal(o.data.status, 'RESERVADO');
   const minor = o.data.tickets.find(t => t.category === 'MENOR'), adult = o.data.tickets.find(t => t.category === 'ADULTO');
@@ -267,7 +267,7 @@ test('perfil: nombre y RUC bloqueados y logo visible en búsqueda, viaje y bolet
   const bad = await api('PUT', '/api/coop/profile', { token: g, body: { name: 'Otro nombre S.A.' } });
   assert.equal(bad.status, 400); assert.equal(bad.data.code, 'COOP_LOCKED');
   assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { ruc: '1790012345001' } })).status, 400);
-  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { name: pr.name, ruc: pr.ruc, phone: '022345678' } })).status, 200, 'enviar los mismos valores sí se permite');
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { name: pr.name, ruc: pr.ruc, phone: '0991234567' } })).status, 200, 'enviar los mismos valores sí se permite');
   assert.equal(db.prepare('SELECT name FROM cooperatives WHERE id=?').get(pr.id).name, pr.name);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const fd = new FormData(); fd.append('file', new Blob([png], { type: 'image/png' }), 'logo.png');
@@ -366,7 +366,7 @@ test('venta en ruta guarda la parada real de abordaje (HU-42)', async () => {
   db.prepare("UPDATE trips SET status='EN_RUTA', started_at=? WHERE id=?").run(util.nowLocal(), trip.id); // viaje iniciado (la venta en ruta lo exige)
   const man0 = (await api('GET', `/api/driver/trips/${trip.id}/manifest`, { token: drv })).data, last = man0.trip.stops[man0.trip.stops.length - 1].ord, mid = man0.trip.stops[1].ord;
   const free = (await api('GET', `/api/driver/trips/${trip.id}/free-seats?from=${mid}&to=${last}`, { token: drv })).data.seats.filter((s) => s.status === 'libre');
-  const pax = (i) => [{ seatId: free[i].id, cedula: util.makeCedula('17' + (2000000 + i)), nombres: 'Pasajero', apellidos: 'Ruta' + i, birth_date: '1990-05-05' }];
+  const pax = (i) => [{ seatId: free[i].id, cedula: util.makeCedula('17' + (2000000 + i)), nombres: 'Pasajero', apellidos: 'Ruta ' + 'ABCDEFGHIJ'[i], birth_date: '1990-05-05' }];
   assert.equal((await api('POST', '/api/driver/sale', { token: drv, body: { tripId: trip.id, boarding_ord: last, to: last, passengers: pax(0) } })).status, 400, 'no se sube en el destino');
   const s1 = await api('POST', '/api/driver/sale', { token: drv, body: { tripId: trip.id, boarding_ord: mid, to: last, passengers: pax(1) } });
   assert.equal(s1.status, 201, JSON.stringify(s1.data));
@@ -498,4 +498,22 @@ test('cuentas y pasajeros: cédula única, nombres registrados intactos y descue
   const sale = await api('POST', '/api/driver/sale', { token: tok, body: { tripId: t.id, boarding_ord: 0, to: last, passengers: [{ seatId: free.id, cedula: util.makeCedula('170606060'), nombres: 'Rosa', apellidos: 'Mayor', birth_date: '1950-01-01', price_cents: 1000 }] } });
   assert.equal(sale.status, 201, JSON.stringify(sale.data));
   assert.equal(sale.data.tickets[0].category, 'TERCERA_EDAD'); assert.equal(sale.data.tickets[0].total_cents, 500);
+});
+
+test('validaciones de datos en toda la app (HU-51)', async () => {
+  const reg = (extra) => api('POST', '/api/auth/register', { body: { email: `v${Math.random()}@ejemplo.com`, password: 'Clave1234', cedula: util.makeCedula('17' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0')), nombres: 'Valeria', apellidos: 'Prueba', accept: true, ...extra } });
+  assert.equal((await reg({ phone: '022345678' })).status, 400, 'teléfono fijo');
+  assert.equal((await reg({ phone: '099123' })).status, 400, 'celular incompleto');
+  assert.equal((await reg({ nombres: 'Val3ria' })).status, 400, 'nombre con números');
+  const g = await login('gerente.costaazul@rutaec.test');
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { whatsapp: '593991234567' } })).status, 400);
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { facebook: 'facebook' } })).status, 400);
+  assert.equal((await api('PUT', '/api/coop/profile', { token: g, body: { whatsapp: '0991234567', facebook: 'https://facebook.com/costaazul' } })).status, 200);
+  assert.equal((await api('POST', '/api/coop/bank-accounts', { token: g, body: { bank: 'Banco X', type: 'Ahorros', number: 'ABC-123', holder: 'Costa Azul' } })).status, 400);
+  assert.equal((await api('POST', '/api/coop/bank-accounts', { token: g, body: { bank: 'Banco X', type: 'Ahorros', number: '123456789', holder: 'Costa Azul', holder_id: '123' } })).status, 400);
+  const grp = (await api('GET', '/api/coop/bus-groups', { token: g })).data[0];
+  assert.equal((await api('POST', '/api/coop/buses', { token: g, body: { number: '77', plate: 'MBA-7777', group_id: grp.id, chassis_brand: 'Hino', body_brand: 'Varma', year: 1980 } })).status, 400);
+  assert.equal((await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Pedro', apellidos: 'Lema', email: 'lic.mala@t.ec', role: 'BUS', license: 'E12345' } })).status, 400);
+  const adm = await login('admin@rutaec.test');
+  assert.equal((await api('PUT', '/api/admin/settings', { token: adm, body: { support_phone: '+593 3 245 0000' } })).status, 400);
 });

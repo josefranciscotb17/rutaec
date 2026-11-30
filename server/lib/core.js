@@ -1,6 +1,6 @@
 const { db, tx } = require('../db');
 const S = require('./settings');
-const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes, dow } = require('./util');
+const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes, dow, validName, phoneOpt, MSG } = require('./util');
 const { hmac } = require('./auth');
 const { notify } = require('./notify');
 
@@ -154,6 +154,8 @@ const createOrder = tx((o) => {
     const dupe = db.prepare(`SELECT 1 FROM tickets t JOIN passengers pa ON pa.id=t.passenger_id WHERE t.trip_id=? AND pa.cedula=? AND t.status IN ${ACTIVE} AND t.from_ord < ? AND t.to_ord > ?`).get(trip.id, ced, b, a);
     if (dupe) throw httpError(409, `El pasajero ${ced} ya tiene un boleto en este viaje y tramo`, 'PASSENGER_DUP');
     if (!String(p.nombres || '').trim() || !String(p.apellidos || '').trim()) throw httpError(400, 'Ingresa nombres y apellidos de cada pasajero');
+    if (!validName(p.nombres) || !validName(p.apellidos)) throw httpError(400, `Pasajero ${ced}: los nombres y apellidos ${MSG.name}`); // HU-51
+    p.phone = phoneOpt(p.phone, `El celular del pasajero ${ced}`);
     if (o.channel === 'WEB' && !validEmail(p.email)) throw httpError(400, `Correo inválido para el pasajero ${ced}`);
     if (p.email && !validEmail(p.email)) throw httpError(400, `Correo inválido (${p.email})`);
     let pr = priceTicket({ base, factorPct: seat.factor_pct, seasonPct: sp, category: cat });

@@ -69,3 +69,13 @@ test('parada actual según la hora (HU-42)', () => {
   assert.equal(currentStop(trip, '2026-11-25 09:10:00'), 1);
   assert.equal(currentStop(trip, '2026-11-25 12:00:00'), 2, 'nunca devuelve el destino');
 });
+
+test('reglas de validación de datos (HU-51)', () => {
+  const u = require('../server/lib/util');
+  assert.ok(u.validPhone('0991234567')); assert.ok(u.validPhone('099 123 4567'));
+  for (const bad of ['022345678', '02 380 1000', '099123456', '09912345678', '+593991234567', '1991234567', 'abc']) assert.ok(!u.validPhone(bad), bad);
+  assert.ok(u.validName('María José')); assert.ok(u.validName("D'Alembert-Ñúñez"));
+  for (const bad of ['A', 'Juan2', 'x@y', '']) assert.ok(!u.validName(bad), bad);
+  assert.ok(u.validUrl('https://facebook.com/rutaec')); assert.ok(!u.validUrl('facebook')); assert.ok(!u.validUrl('javascript:alert(1)'));
+  assert.ok(u.validAccount('2200123456')); assert.ok(!u.validAccount('22-ABC')); assert.ok(!u.validAccount('123'));
+});

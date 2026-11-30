@@ -9,7 +9,7 @@ const { requireRole, coopId } = require('../lib/auth');
 const { notify, audit } = require('../lib/notify');
 const { generateRotation, findConflicts } = require('../lib/rotation');
 const { imageUpload, imagesUpload, saveImage } = require('../lib/upload');
-const { nowLocal, today, addDays, httpError, constraintKind, validCedula, validEmail, validPlate, validRuc, randCode, money, dow } = require('../lib/util');
+const { nowLocal, today, addDays, httpError, constraintKind, validCedula, validEmail, validPlate, validRuc, randCode, money, dow, phoneOpt, nameReq, opt, validUrl, validName, validAccount, onlyDigits, MSG } = require('../lib/util');
 
 const read = requireRole('COOP_ADMIN');
 const write = requireRole('COOP_ADMIN');
@@ -66,6 +66,11 @@ router.put('/coop/profile', write, (req, res) => {
   if (b.color && !HEX.test(b.color)) throw httpError(400, 'Color principal inválido (usa el formato #RRGGBB)');
   if (b.secondary_color && !HEX.test(b.secondary_color)) throw httpError(400, 'Color secundario inválido (usa el formato #RRGGBB)');
   if (b.support_email && !validEmail(b.support_email)) throw httpError(400, 'Correo de soporte inválido');
+  // HU-51: teléfonos de 10 dígitos (celular 09…) y redes como enlaces
+  if (b.phone !== undefined) b.phone = phoneOpt(b.phone, 'El teléfono');
+  if (b.whatsapp !== undefined) b.whatsapp = phoneOpt(b.whatsapp, 'El WhatsApp');
+  if (b.support_phone !== undefined) b.support_phone = phoneOpt(b.support_phone, 'El teléfono de soporte');
+  for (const k of ['facebook', 'instagram', 'tiktok']) if (b[k] !== undefined) b[k] = opt(b[k], validUrl, `${k[0].toUpperCase() + k.slice(1)}: ${MSG.url}`);
   for (const k of SOCIAL) if (b[k] !== undefined) b[k] = String(b[k] || '').trim() || null;
   db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, secondary_color=?, phone=?, email=?, address=?, whatsapp=?, facebook=?, instagram=?, tiktok=?, support_email=?, support_phone=? WHERE id=?')
     .run(before.ruc, before.name, b.short_name ?? before.short_name, b.color || before.color, b.secondary_color === undefined ? before.secondary_color : (b.secondary_color || null), b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address,
@@ -78,7 +83,10 @@ router.post('/coop/logo', write, imageUpload, (req, res) => {
 });
 
 /* ---------- Cuentas bancarias, oficinas, tipos de asiento y grupos ---------- */
-crud('/coop/bank-accounts', 'bank_accounts', ['bank', 'type', 'number', 'holder', 'holder_id', 'active'], { order: 'bank', validate: (b) => { need(b.bank, 'Indica el banco'); need(b.number, 'Indica el número de cuenta'); need(b.holder, 'Indica el titular'); b.active = b.active ?? 1; b.type = b.type || 'Ahorros'; } });
+crud('/coop/bank-accounts', 'bank_accounts', ['bank', 'type', 'number', 'holder', 'holder_id', 'active'], { order: 'bank', validate: (b) => { need(b.bank, 'Indica el banco'); need(b.number, 'Indica el número de cuenta');
+  if (!validAccount(b.number)) throw httpError(400, 'El número de cuenta solo tiene dígitos (de 6 a 20)'); b.number = onlyDigits(b.number); // HU-51
+  if (b.holder && !validName(b.holder) && !/^[\wÁÉÍÓÚÜÑáéíóúüñ .&'-]{2,80}$/.test(b.holder)) throw httpError(400, 'El nombre del titular no es válido');
+  if (b.holder_id && !validCedula(b.holder_id) && !validRuc(b.holder_id)) throw httpError(400, 'El RUC o la cédula del titular no es válido'); need(b.holder, 'Indica el titular'); b.active = b.active ?? 1; b.type = b.type || 'Ahorros'; } });
 crud('/coop/offices', 'offices', ['terminal_id', 'name', 'printer_width', 'auto_print'], { order: 'name', validate: (b) => { need(b.name, 'Indica el nombre'); b.printer_width = [58, 80].includes(+b.printer_width) ? +b.printer_width : 80; b.auto_print = b.auto_print ? 1 : 0; } });
 crud('/coop/seat-types', 'seat_types', ['name', 'factor_pct', 'description'], { order: 'factor_pct', validate: (b) => { need(b.name, 'Indica el nombre'); b.factor_pct = Math.max(10, Math.min(500, +b.factor_pct || 100)); } });
 crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name', validate: (b) => need(b.name, 'Indica el nombre del grupo'), extra: (g) => ({ ...g, buses: db.prepare("SELECT COUNT(*) c FROM buses WHERE group_id=? AND status='ACTIVO'").get(g.id).c, bus_ids: db.prepare('SELECT id FROM buses WHERE group_id=? ORDER BY number+0, number').all(g.id).map((x) => x.id) }) });
@@ -102,8 +110,10 @@ router.get('/coop/users', read, (req, res) => {
 });
 function checkStaff(b, id) {
   need(b.nombres, 'Nombres requeridos'); need(b.apellidos, 'Apellidos requeridos');
+  nameReq(b.nombres, 'Nombres:'); nameReq(b.apellidos, 'Apellidos:'); b.phone = phoneOpt(b.phone); // HU-51
   if (!validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (!STAFF_ROLES.includes(b.role)) throw httpError(400, 'Rol inválido');
+  if (b.license && !validCedula(onlyDigits(b.license))) throw httpError(400, 'La licencia debe ser el número de cédula del conductor (10 dígitos válidos)'); // HU-51
   if (b.cedula && !validCedula(b.cedula)) throw httpError(400, 'Cédula inválida');
   // HU-51: un solo rol Bus, sin chofer ni ayudante. La columna crew_position se conserva solo porque el CHECK de la
   // migración 002 la exige para BUS; la aplicación ya no la pide ni la usa.
@@ -218,6 +228,8 @@ function busValidate(b, before, cid) {
   need(b.number, 'Indica el número de unidad');
   b.plate = String(b.plate || '').toUpperCase().trim();
   if (!validPlate(b.plate)) throw httpError(400, 'Placa inválida (formato ABC-1234)');
+  const maxYear = +today().slice(0, 4) + 1; // HU-51
+  if (b.year != null && b.year !== '' && !(Number.isInteger(+b.year) && +b.year >= 1990 && +b.year <= maxYear)) throw httpError(400, `El año del modelo debe estar entre 1990 y ${maxYear}`);
   if (!before) { // alta: datos completos del bus (los buses ya registrados se editan sin exigirlos)
     need(b.chassis_brand, 'Indica la marca del chasis'); need(b.body_brand, 'Indica la marca de la carrocería');
     need(b.year, 'Indica el año del modelo'); need(b.group_id, 'Asigna el bus a un grupo');

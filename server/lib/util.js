@@ -33,6 +33,23 @@ function makeCedula(base9) {
 }
 function validRuc(r) { return /^\d{13}$/.test(r || '') && r.endsWith('001'); }
 function validPlate(p) { return /^[A-Z]{2,3}-\d{3,4}$/.test((p || '').toUpperCase()); }
+/* ---- Validaciones de datos (HU-51): las mismas reglas en el servidor y en los formularios (public/js/core.js) ---- */
+const onlyDigits = (v) => String(v ?? '').replace(/[\s-]/g, '');
+/** Celular ecuatoriano: 10 dígitos que empiezan con 09 (no se aceptan teléfonos fijos) */
+const validPhone = (p) => /^09\d{8}$/.test(onlyDigits(p));
+/** Nombres y apellidos: letras (con tildes y ñ), espacios, apóstrofo, punto o guion; de 2 a 60 caracteres */
+const validName = (s) => /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ' .-]{1,59}$/.test(String(s || '').trim());
+const validUrl = (u) => /^https?:\/\/[^\s/]+\.[^\s]+$/.test(String(u || '').trim());
+const validAccount = (n) => /^\d{6,20}$/.test(onlyDigits(n));
+/** Lanza 400 si el valor opcional viene y no cumple; devuelve el valor normalizado o null */
+function opt(v, ok, msg, norm = (x) => String(x).trim()) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  if (!ok(v)) throw httpError(400, msg);
+  return norm(v);
+}
+const MSG = { phone: 'debe ser un celular de 10 dígitos que empiece con 09', name: 'solo admite letras, espacios, apóstrofo, punto o guion (2 a 60 caracteres)', url: 'debe ser un enlace que empiece con https://', email: 'no es un correo válido' };
+const phoneOpt = (v, label = 'El celular') => opt(v, validPhone, `${label} ${MSG.phone}`, onlyDigits);
+const nameReq = (v, label) => { if (!validName(v)) throw httpError(400, `${label} ${MSG.name}`); return String(v).trim(); };
 function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || ''); }
 const money = (c) => (c < 0 ? '-$ ' : '$ ') + Math.abs(c / 100).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // guía de estilo (HU-43)
 const hhmm = (s) => s.slice(11, 16);
@@ -41,4 +58,4 @@ function httpError(status, message, code) { const e = new Error(message); e.stat
 const SQLITE_CONSTRAINT = { 19: 'CONSTRAINT', 275: 'CHECK', 787: 'FOREIGNKEY', 1299: 'NOTNULL', 1555: 'UNIQUE', 1811: 'TRIGGER', 2067: 'UNIQUE' };
 function constraintKind(e) { return e && (SQLITE_CONSTRAINT[e.errcode] || (/^SQLITE_CONSTRAINT_(\w+)/.exec(e.code || '') || [])[1] || null); }
 
-module.exports = { nowLocal, today, parseLocal, addMinutes, addDays, diffMinutes, dow, randCode, validCedula, makeCedula, validRuc, validPlate, validEmail, money, hhmm, httpError, constraintKind, TZ };
+module.exports = { onlyDigits, validPhone, validName, validUrl, validAccount, opt, MSG, phoneOpt, nameReq, nowLocal, today, parseLocal, addMinutes, addDays, diffMinutes, dow, randCode, validCedula, makeCedula, validRuc, validPlate, validEmail, money, hhmm, httpError, constraintKind, TZ };

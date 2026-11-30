@@ -6,7 +6,7 @@ const S = require('../lib/settings');
 const { requireRole } = require('../lib/auth');
 const { audit } = require('../lib/notify');
 const { imageUpload, saveImage } = require('../lib/upload');
-const { httpError, validEmail, validRuc, validCedula, randCode, today, addDays } = require('../lib/util');
+const { httpError, validEmail, validRuc, validCedula, randCode, today, addDays, phoneOpt, nameReq, opt, validUrl, MSG } = require('../lib/util');
 
 const sa = requireRole('SUPERADMIN');
 const need = (v, m) => { if (v === undefined || v === null || String(v).trim() === '') throw httpError(400, m); };
@@ -21,6 +21,10 @@ router.put('/admin/settings', sa, (req, res) => {
     let v = b[k];
     if (num.includes(k)) { v = Math.round(+v); if (!(v >= 0)) throw httpError(400, `Valor inválido para ${k}`); }
     if (/_color$/.test(k) && !/^#[0-9a-fA-F]{6}$/.test(v)) throw httpError(400, 'Los colores deben ser #RRGGBB');
+    // HU-51: contacto y redes del sitio con el mismo formato que en el resto de la app
+    if (['whatsapp', 'support_phone'].includes(k)) v = phoneOpt(v, k === 'whatsapp' ? 'El WhatsApp' : 'El teléfono de soporte') || '';
+    if (k === 'support_email' && v && !validEmail(v)) throw httpError(400, `El correo de soporte ${MSG.email}`);
+    if (['facebook', 'instagram', 'tiktok', 'twitter', 'youtube', 'website'].includes(k)) v = opt(v, validUrl, `${k}: ${MSG.url}`) || '';
     S.set(k, v);
   }
   if (S.get('driver_price_min_pct') > S.get('driver_price_max_pct')) throw httpError(400, 'El precio mínimo del chofer no puede superar el máximo');
@@ -33,6 +37,8 @@ router.post('/admin/logo', sa, imageUpload, (req, res) => { const u = saveImage(
 router.get('/admin/cooperatives', sa, (req, res) => res.json(db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM buses WHERE coop_id=c.id) buses, (SELECT COUNT(*) FROM users WHERE coop_id=c.id) users, (SELECT COUNT(*) FROM featured_routes WHERE coop_id=c.id) featured_used FROM cooperatives c ORDER BY c.name`).all()));
 router.post('/admin/cooperatives', sa, (req, res) => {
   const b = req.body || {}; need(b.name, 'Indica el nombre'); need(b.ruc, 'Indica el RUC de la cooperativa');
+  b.phone = phoneOpt(b.phone, 'El teléfono de la cooperativa'); if (b.email && !validEmail(b.email)) throw httpError(400, `El correo ${MSG.email}`); // HU-51
+  if (b.admin && b.admin.email) { if (b.admin.nombres) nameReq(b.admin.nombres, 'Nombres del administrador:'); if (b.admin.apellidos) nameReq(b.admin.apellidos, 'Apellidos del administrador:'); }
   if (!validRuc(b.ruc)) throw httpError(400, 'RUC inválido (13 dígitos terminados en 001)');
   if (b.color && !/^#[0-9a-fA-F]{6}$/.test(b.color)) throw httpError(400, 'El color debe tener el formato #RRGGBB');
   if (db.prepare('SELECT 1 FROM cooperatives WHERE lower(trim(name))=lower(trim(?))').get(b.name)) throw httpError(409, 'Ya existe una cooperativa con ese nombre');
@@ -64,6 +70,8 @@ router.put('/admin/cooperatives/:id', sa, (req, res) => {
   const c = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'No encontrada');
   const b = { ...c, ...req.body };
   if (b.ruc && !validRuc(b.ruc)) throw httpError(400, 'RUC inválido');
+  if (req.body.phone !== undefined) b.phone = phoneOpt(b.phone, 'El teléfono de la cooperativa'); // HU-51
+  if (req.body.email && !validEmail(b.email)) throw httpError(400, `El correo ${MSG.email}`);
   if (b.color && !/^#[0-9a-fA-F]{6}$/.test(b.color)) throw httpError(400, 'El color debe tener el formato #RRGGBB');
   if (db.prepare('SELECT 1 FROM cooperatives WHERE lower(trim(name))=lower(trim(?)) AND id<>?').get(b.name, c.id)) throw httpError(409, 'Ya existe una cooperativa con ese nombre');
   db.prepare('UPDATE cooperatives SET ruc=?,name=?,short_name=?,color=?,phone=?,email=?,address=?,active=? WHERE id=?').run(b.ruc, b.name, b.short_name, b.color, b.phone, b.email, b.address, b.active ? 1 : 0, c.id);
@@ -93,6 +101,7 @@ router.get('/admin/users', sa, (req, res) => {
 });
 router.post('/admin/users', sa, (req, res) => {
   const b = req.body || {}; need(b.nombres, 'Nombres requeridos'); need(b.apellidos, 'Apellidos requeridos');
+  nameReq(b.nombres, 'Nombres:'); nameReq(b.apellidos, 'Apellidos:'); // HU-51
   if (!validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (!['SUPERADMIN', 'COOP_ADMIN', 'OFFICE'].includes(b.role)) throw httpError(400, 'Desde aquí se crean Administradores, usuarios de cooperativa u oficinistas');
   if (b.role === 'COOP_ADMIN') need(b.coop_id, 'Selecciona la cooperativa');
