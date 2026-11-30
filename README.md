@@ -40,7 +40,7 @@ Otros comandos:
 | `npm run db:reset` | Borra todo y recarga los datos de demostración (las fechas se recalculan desde **hoy**) |
 | `npm run db:defensa` | Recarga los datos de demostración más el escenario de la defensa (bus con baño, parada por día, cliente de tercera edad) |
 | `npm run docs:api` | Regenera `docs/API.md` |
-| `docker compose up --build` | Alternativa con Docker |
+| `docker compose up -d --build` | Alternativa con Docker (ver `docs/DESPLIEGUE.md`, también para publicarlo en la nube) |
 
 ### Cuentas de demostración (contraseña de todas: `Demo1234!`)
 
