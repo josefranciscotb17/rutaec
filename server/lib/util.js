@@ -34,7 +34,7 @@ function makeCedula(base9) {
 function validRuc(r) { return /^\d{13}$/.test(r || '') && r.endsWith('001'); }
 function validPlate(p) { return /^[A-Z]{2,3}-\d{3,4}$/.test((p || '').toUpperCase()); }
 function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || ''); }
-const money = (c) => '$' + (c / 100).toFixed(2);
+const money = (c) => (c < 0 ? '-$ ' : '$ ') + Math.abs(c / 100).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // guía de estilo (HU-43)
 const hhmm = (s) => s.slice(11, 16);
 function httpError(status, message, code) { const e = new Error(message); e.status = status; e.code = code; return e; }
 /** Tipo de restricción violada. node:sqlite no usa SQLITE_CONSTRAINT_* en err.code: el dato real está en err.errcode (códigos extendidos de SQLite). */
