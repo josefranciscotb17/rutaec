@@ -38,6 +38,7 @@ Otros comandos:
 | `npm run dev` | Arranca con recarga automática |
 | `npm test` | 17+ pruebas automáticas (reglas de negocio, flujo de compra, QR, permisos…) |
 | `npm run db:reset` | Borra todo y recarga los datos de demostración (las fechas se recalculan desde **hoy**) |
+| `npm run db:defensa` | Recarga los datos de demostración más el escenario de la defensa (bus con baño, parada por día, cliente de tercera edad) |
 | `npm run docs:api` | Regenera `docs/API.md` |
 | `docker compose up --build` | Alternativa con Docker |
 
@@ -46,13 +47,12 @@ Otros comandos:
 | Rol | Usuario | Qué probar |
 |---|---|---|
 | Cliente | `cliente@rutaec.test` (también `cliente2…4`) | Buscar, comprar, subir comprobante, ver boletos con QR |
-| Oficinista | `oficina.andina@rutaec.test` | Vender en mostrador, validar comprobantes, caja, imprimir |
-| Oficinista 2 | `oficina2.andina@rutaec.test` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Impresora 58 mm |
-| Chofer | `chofer1.andina@rutaec.test` … `chofer7…` | Iniciar viaje, escanear QR, vender en ruta |
-| Ayudante | `ayudante1.andina@rutaec.test` | Escanear (no inicia/finaliza) |
-| Admin cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, frecuencias, hojas de ruta, reportes |
-| Superadmin | `admin@rutaec.test` | Cooperativas, usuarios, marca, reglas, auditoría |
-| Auditor | `auditor@rutaec.test` | Solo lectura de todo |
+| Cliente de tercera edad | `abuela@rutaec.test` (solo con `npm run db:defensa`) | Descuento calculado con la fecha de nacimiento |
+| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina2.andina@…` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
+| Bus (chofer) | `chofer1.andina@rutaec.test` … `chofer7…` | Iniciar viaje, escanear QR, vender en ruta |
+| Bus (ayudante) | `ayudante1.andina@rutaec.test` | Escanear (no inicia ni finaliza) |
+| Cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, asientos, fotos, frecuencias, hojas de ruta, rutas destacadas, reportes |
+| Administrador | `admin@rutaec.test` | Cooperativas, usuarios y oficinistas, cupo de destacadas, marca, reglas, auditoría |
 
 La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=true`.
 
@@ -77,17 +77,17 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 - **Caja**: apertura, arqueo, cierre con diferencia e impresión A4. Manifiestos de pasajeros imprimibles.
 - **Impresión en tu impresora**: boleto en PDF A5 con QR y documentos A4 (la impresión térmica 58/80 mm se retiró en la v0.6.0). Ver `docs/IMPRESION.md`.
 
-**Chofer / ayudante**
+**Bus (chofer / ayudante)**
 - Lista de viajes, **escáner QR con la cámara** (jsQR) y código manual; resultados *válido / ya usado / otro viaje / anulado / sin pago / inválido* con sonido y vibración; alerta de documento si el pasajero tiene descuento.
 - **Modo sin conexión**: descarga el manifiesto, valida localmente y sincroniza después (gana el escaneo más antiguo).
 - Inicio/fin de viaje, resumen (abordados, *no-show*, retraso), **venta en ruta** con precio acotado (50%–150% de la tarifa) e incidencias.
 
-**Administrador de cooperativa**
+**Cooperativa**
 - Flota (datos, grupos, revisión técnica), **plantillas y editor visual de asientos**, frecuencias con paradas, minutos, km y **matriz de tarifas** (con cálculo proporcional), resolución ANT, días de operación.
 - **Hojas de ruta con rotación automática** (caso del Excel de clase: N buses × F frecuencias → posición "parada" cuando sobran buses; detección de conflictos/descanso; edición manual y publicación que crea los viajes).
 - Viajes del día (asignar bus/chofer/andén, cancelar con notificación a pasajeros), personal, oficinas, cuentas bancarias, tipos de asiento, rutas destacadas, reportes (ingresos por día/ruta/canal/método/oficina/categoría, ocupación, *no-show*, CSV), bitácora e incidencias.
 
-**Superadministrador / auditor**
+**Administrador**
 - Cooperativas (con su administrador inicial), usuarios, marca (colores, logo, redes sociales, eslogan), reglas de negocio, textos legales y FAQ, oficinistas de la ventanilla global, cupo de rutas destacadas, ciudades y terminales, bitácora global y bandeja de correos. El auditor solo lee.
 
 ---

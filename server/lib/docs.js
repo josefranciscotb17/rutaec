@@ -48,7 +48,7 @@ async function ticketPdf(tickets, base, res) {
     y += 38;
     fld(24, y, 'PASAJERO', `${t.nombres} ${t.apellidos}`, 230, 12); fld(270, y, 'ASIENTO', `${t.seat_label} · ${t.seat_type}`, 110, 12);
     y += 38;
-    fld(24, y, 'CEDULA', maskCedula(t.cedula), 100, 11); fld(130, y, 'CATEGORIA', CAT[t.category] || t.category, 120, 11); fld(270, y, 'BUS', `N° ${t.trip.bus_number} · ${t.trip.plate}`, 140, 11);
+    fld(24, y, 'CEDULA', maskCedula(t.cedula), 100, 11); fld(130, y, 'CATEGORIA', CAT[t.category] || t.category, 120, 11); fld(270, y, 'BUS', `N.º ${t.trip.bus_number} · ${t.trip.plate}`, 140, 11);
     y += 38;
     fld(24, y, 'TRAMO', `${t.from.city} - ${t.to.city} (${t.trip.kind === 'DIRECTA' ? 'directo' : 'con paradas'})`, 230, 10); fld(270, y, 'TOTAL', money(t.total_cents) + ' USD', 110, 12);
     y += 44;
