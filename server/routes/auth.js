@@ -18,6 +18,7 @@ router.post('/register', limiter, (req, res) => {
   if (!nombres || !apellidos) throw httpError(400, 'Ingresa tus nombres y apellidos');
   if (!accept) throw httpError(400, 'Debes aceptar los términos y la política de privacidad');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(em)) throw httpError(409, 'Ese correo ya está registrado');
+  if (db.prepare('SELECT 1 FROM users WHERE cedula=?').get(String(cedula).trim())) throw httpError(409, 'Esa cédula ya tiene una cuenta. Ingresa con ella o recupera tu contraseña.'); // HU-51
   const r = db.prepare("INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role) VALUES(?,?,?,?,?,?, 'CLIENT')").run(em.trim(), cedula, nombres.trim(), apellidos.trim(), phone || null, bcrypt.hashSync(password, 10));
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(r.lastInsertRowid);
   email(em, 'Bienvenido a RutaEC', `Hola ${nombres}, tu cuenta fue creada. Ya puedes comprar tus pasajes.`);
@@ -26,7 +27,13 @@ router.post('/register', limiter, (req, res) => {
 
 router.post('/login', limiter, (req, res) => {
   const { email: em, password } = req.body || {};
-  const u = db.prepare('SELECT * FROM users WHERE email=? OR cedula=?').get(String(em || '').trim(), String(em || '').trim());
+  const id = String(em || '').trim();
+  let u = db.prepare('SELECT * FROM users WHERE email=?').get(id);
+  if (!u) { // HU-51: con cédula solo si identifica a una sola cuenta
+    const byCed = db.prepare('SELECT * FROM users WHERE cedula=?').all(id);
+    if (byCed.length > 1) throw httpError(401, 'Hay más de una cuenta con esa cédula: ingresa con tu correo');
+    u = byCed[0];
+  }
   if (!u) throw httpError(401, 'Credenciales incorrectas');
   if (!u.active) throw httpError(403, 'Tu cuenta está suspendida');
   const now = nowLocal();

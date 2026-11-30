@@ -111,6 +111,7 @@ function checkStaff(b, id) {
   if (b.role === 'BUS' && b.license_expires && b.license_expires < today()) throw httpError(400, 'La licencia está vencida');
   const dup = db.prepare('SELECT id FROM users WHERE email=? AND id<>?').get(b.email, id || 0);
   if (dup) throw httpError(409, 'Ya existe un usuario con ese correo');
+  if (b.cedula && db.prepare('SELECT 1 FROM users WHERE cedula=? AND id<>?').get(String(b.cedula).trim(), id || 0)) throw httpError(409, 'Ya existe un usuario con esa cédula'); // HU-51
 }
 router.post('/coop/users', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}; checkStaff(b);

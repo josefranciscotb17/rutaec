@@ -101,7 +101,9 @@ function resolveCategory(p, tripDate) {
 function upsertPassenger(p) {
   const ex = db.prepare('SELECT * FROM passengers WHERE cedula=?').get(p.cedula);
   if (ex) {
-    db.prepare("UPDATE passengers SET nombres=?, apellidos=?, email=COALESCE(NULLIF(?,''),email), phone=COALESCE(NULLIF(?,''),phone), category=?, birth_date=COALESCE(?,birth_date), conadis_number=COALESCE(NULLIF(?,''),conadis_number) WHERE id=?").run(p.nombres, p.apellidos, p.email || '', p.phone || '', p.category, p.birth_date || null, p.conadis_number || '', ex.id);
+    // HU-51: los nombres registrados de una cédula no se sobrescriben (antes, comprar con la cédula de otra persona cambiaba
+    // el nombre en todos sus boletos). Solo se completan los datos que falten.
+    db.prepare("UPDATE passengers SET email=COALESCE(email, NULLIF(?,'')), phone=COALESCE(phone, NULLIF(?,'')), category=?, birth_date=COALESCE(birth_date, ?), conadis_number=COALESCE(conadis_number, NULLIF(?,'')) WHERE id=?").run(p.email || '', p.phone || '', p.category, p.birth_date || null, p.conadis_number || '', ex.id);
     return ex.id;
   }
   return db.prepare('INSERT INTO passengers(cedula,nombres,apellidos,email,phone,category,birth_date,conadis_number) VALUES(?,?,?,?,?,?,?,?)').run(p.cedula, p.nombres, p.apellidos, p.email || null, p.phone || null, p.category, p.birth_date || null, p.conadis_number || null).lastInsertRowid;
@@ -159,7 +161,9 @@ const createOrder = tx((o) => {
       const min = Math.round(pr.base * cfg.driver_price_min_pct / 100), max = Math.round(pr.base * cfg.driver_price_max_pct / 100);
       const v = Math.round(+p.price_cents);
       if (v < min || v > max) throw httpError(400, `El precio debe estar entre ${(min / 100).toFixed(2)} y ${(max / 100).toFixed(2)}`);
-      pr = { base: v, discount: 0, fee: 0, total: v };
+      // HU-51: el precio del chofer es la tarifa; el descuento de ley se aplica igual sobre ese precio
+      const pct = cat === 'MENOR' ? cfg.discount_minor_pct : cat === 'TERCERA_EDAD' ? cfg.discount_senior_pct : cat === 'DISCAPACIDAD' ? cfg.discount_disability_pct : 0, d = Math.round(v * pct / 100);
+      pr = { base: v, discount: d, fee: 0, total: v - d };
     }
     lines.push({ seat, cat, p: { ...p, cedula: ced, category: cat }, pr });
   }

@@ -480,3 +480,22 @@ test('viajes: el chofer es de la cooperativa y distinto del acompañante; frecue
   const r = await api('PUT', `/api/coop/frequencies/${f.id}`, { token: g, body: { ...f, stops } });
   assert.equal(r.status, 409); assert.equal(r.data.code, 'FREQ_HAS_TICKETS');
 });
+
+test('cuentas y pasajeros: cédula única, nombres registrados intactos y descuento en la venta en ruta (HU-51)', async () => {
+  const ced = util.makeCedula('171515151');
+  const r1 = await api('POST', '/api/auth/register', { body: { email: 'unica1@ejemplo.com', password: 'Clave1234', cedula: ced, nombres: 'Uno', apellidos: 'Único', phone: '0991111111', accept: true } });
+  assert.equal(r1.status, 201, JSON.stringify(r1.data));
+  const r2 = await api('POST', '/api/auth/register', { body: { email: 'unica2@ejemplo.com', password: 'Clave1234', cedula: ced, nombres: 'Dos', apellidos: 'Otro', phone: '0992222222', accept: true } });
+  assert.equal(r2.status, 409);
+  const core = require('../server/lib/core');
+  const pax = db.prepare('SELECT * FROM passengers LIMIT 1').get();
+  core.upsertPassenger({ cedula: pax.cedula, nombres: 'Suplantado', apellidos: 'Nombre', category: 'ADULTO' });
+  assert.equal(db.prepare('SELECT nombres FROM passengers WHERE id=?').get(pax.id).nombres, pax.nombres);
+  const t = db.prepare("SELECT t.id, u.email FROM trips t JOIN users u ON u.id=t.driver_id WHERE t.date=? AND t.status='PROGRAMADO' ORDER BY t.id LIMIT 1").get(util.addDays(util.today(), 0));
+  db.prepare("UPDATE trips SET status='EN_RUTA', started_at=depart_at WHERE id=?").run(t.id);
+  const tok = await login(t.email), trip = core.getTrip(t.id), last = trip.stops[trip.stops.length - 1].ord;
+  const free = (await api('GET', `/api/driver/trips/${t.id}/free-seats?from=0&to=${last}`, { token: tok })).data.seats.find((s) => s.status === 'libre');
+  const sale = await api('POST', '/api/driver/sale', { token: tok, body: { tripId: t.id, boarding_ord: 0, to: last, passengers: [{ seatId: free.id, cedula: util.makeCedula('170606060'), nombres: 'Rosa', apellidos: 'Mayor', birth_date: '1950-01-01', price_cents: 1000 }] } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  assert.equal(sale.data.tickets[0].category, 'TERCERA_EDAD'); assert.equal(sale.data.tickets[0].total_cents, 500);
+});

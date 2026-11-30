@@ -98,6 +98,7 @@ router.post('/admin/users', sa, (req, res) => {
   if (b.role === 'COOP_ADMIN') need(b.coop_id, 'Selecciona la cooperativa');
   if (b.cedula && !validCedula(b.cedula)) throw httpError(400, 'Cédula inválida');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(b.email)) throw httpError(409, 'Ya existe un usuario con ese correo');
+  if (b.cedula && db.prepare('SELECT 1 FROM users WHERE cedula=?').get(String(b.cedula).trim())) throw httpError(409, 'Ya existe un usuario con esa cédula'); // HU-51
   const pass = randCode(8);
   const id = db.prepare('INSERT INTO users(email,cedula,nombres,apellidos,password_hash,role,coop_id,perm_void,must_change) VALUES(?,?,?,?,?,?,?,?,1)').run(b.email.toLowerCase(), b.cedula || null, b.nombres, b.apellidos, bcrypt.hashSync(pass, 10), b.role, b.role === 'COOP_ADMIN' ? +b.coop_id : null, b.role === 'OFFICE' && b.perm_void ? 1 : 0).lastInsertRowid;
   audit(req, 'create', 'users', id, null, { email: b.email, role: b.role }); res.status(201).json({ id, temp_password: pass });
