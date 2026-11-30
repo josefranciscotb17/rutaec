@@ -15,9 +15,10 @@ const view = () => $('#view');
 function paint(el, r) { el.innerHTML = r instanceof Raw ? r.s : esc(r); hydrate(el); }
 
 /* ---- Formato ---- */
-const money = (c) => (c == null ? '—' : (c < 0 ? '-$' : '$') + Math.abs(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+// Formatos de la guía de estilo (HU-43): dinero «$ 6,50», fechas «lun 24/11/2026», horas de 24 h
+const money = (c) => (c == null ? '—' : (c < 0 ? '-$ ' : '$ ') + Math.abs(c / 100).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const fdate = (s) => { if (!s) return ''; const d = new Date(s.slice(0, 10) + 'T00:00:00'); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]} ${d.getFullYear()}`; };
+const fdate = (s) => { if (!s) return ''; const d = new Date(s.slice(0, 10) + 'T00:00:00'), p = (n) => String(n).padStart(2, '0'); return `${DIAS[d.getDay()]} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`; };
 const ftime = (s) => (s ? s.slice(11, 16) : '');
 const fdt = (s) => (s ? `${fdate(s)} · ${ftime(s)}` : '');
 const dur = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
