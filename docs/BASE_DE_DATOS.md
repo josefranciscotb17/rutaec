@@ -76,7 +76,7 @@ Ejemplo: tarifa $10,00 en asiento VIP para tercera edad = $10,00 × 1,30 × 0,50
 
 ## Datos de demostración
 
-`server/seed.js` (determinista: PRNG con semilla fija) crea geografía de 12 provincias y 14 ciudades con sus terminales, 3 cooperativas ficticias, buses con asientos (1 y 2 pisos, VIP), frecuencias con paradas y tarifas, hoja de ruta de 29 días (hoy −14 a hoy +14) con rotación y viajes, ventas históricas repartidas en el tiempo y casos específicos de prueba. **Las fechas se calculan respecto al día en que se ejecuta**, por eso el `.zip` no incluye la base: se genera al primer arranque (`npm run db:reset` la regenera).
+`server/seed.js` (determinista: PRNG con semilla fija) crea geografía de 12 provincias y 14 ciudades con sus terminales, 4 cooperativas ficticias (una de ellas, Ruta Nacional, con dos recorridos de ida y vuelta por las 14 ciudades para que toda pareja origen–destino tenga viaje), buses con asientos (1 y 2 pisos, VIP), frecuencias con paradas y tarifas, hoja de ruta de 29 días (hoy −14 a hoy +14) con rotación y viajes, ventas históricas repartidas en el tiempo y casos específicos de prueba. **Las fechas se calculan respecto al día en que se ejecuta**, por eso el `.zip` no incluye la base: se genera al primer arranque (`npm run db:reset` la regenera).
 
 ## Migración a PostgreSQL (recomendada para producción)
 

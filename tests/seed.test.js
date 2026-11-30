@@ -14,7 +14,7 @@ test('el escenario de defensa carga sin errores y deja lo que el guion necesita'
   assert.equal(db.prepare("SELECT MIN(CAST(label AS INTEGER)) m FROM bus_seats WHERE bus_id=?").get(bus.id).m, 3, 'la numeración empieza en 3');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM bus_seats WHERE bus_id=? AND kind='DISCAPACIDAD'").get(bus.id).n, 2);
   assert.equal(db.prepare("SELECT fs.days FROM frequency_stops fs JOIN frequencies f ON f.id=fs.frequency_id WHERE f.resolution_number='ANT-DEF-2026-050' AND fs.ord=2").get().days, '0011100');
-  assert.ok(db.prepare('SELECT COUNT(*) n FROM cooperatives WHERE secondary_color IS NOT NULL').get().n === 3);
+  assert.ok(db.prepare('SELECT COUNT(*) n FROM cooperatives WHERE secondary_color IS NOT NULL').get().n === 4); // HU-51: 4 cooperativas
   const tok = await login('abuela@rutaec.test');
   assert.equal((await api('GET', '/api/auth/me', { token: tok })).status, 200);
   const trip = db.prepare('SELECT id FROM trips WHERE bus_id=? ORDER BY date LIMIT 1').get(bus.id);

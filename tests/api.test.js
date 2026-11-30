@@ -7,7 +7,7 @@ test.after(stop);
 
 test('configuración pública y catálogo', async () => {
   const c = await api('GET', '/api/config'); assert.equal(c.status, 200); assert.equal(c.data.site_name, 'RutaEC');
-  const cat = await api('GET', '/api/catalog'); assert.ok(cat.data.cities.length >= 10); assert.ok(cat.data.coops.length === 3);
+  const cat = await api('GET', '/api/catalog'); assert.ok(cat.data.cities.length >= 10); assert.ok(cat.data.coops.length === 4); // HU-51: Ruta Nacional
 });
 
 test('login: credenciales incorrectas y bloqueo', async () => {
@@ -194,7 +194,7 @@ test('ventanilla global: el oficinista vende y valida pagos de todas las coopera
   const off = await login('oficina.andina@rutaec.test');
   const date = util.addDays(util.today(), 4);
   const all = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data;
-  assert.equal(new Set(all.map((t) => t.coop_id)).size, 3, 've salidas de las 3 cooperativas');
+  assert.equal(new Set(all.map((t) => t.coop_id)).size, 4, 've salidas de las 4 cooperativas'); // HU-51: Ruta Nacional
   const costa = db.prepare("SELECT id FROM cooperatives WHERE short_name LIKE '%Costa%'").get().id;
   const only = (await api('GET', `/api/office/trips?date=${date}&coop_id=${costa}`, { token: off })).data;
   assert.ok(only.length && only.every((t) => t.coop_id === costa), 'filtro por cooperativa');
@@ -415,4 +415,14 @@ test('un solo rol Bus: el acompañante también inicia y finaliza el viaje (HU-5
   const tok = await login(row.email);
   assert.equal((await api('POST', `/api/driver/trips/${row.id}/start`, { token: tok })).status, 200);
   assert.equal((await api('POST', `/api/driver/trips/${row.id}/finish`, { token: tok })).status, 200);
+});
+
+test('cualquier origen y destino tiene al menos un viaje mañana (HU-51)', async () => {
+  const cat = (await api('GET', '/api/catalog')).data, date = util.addDays(util.today(), 1), sin = [];
+  for (const a of cat.cities) for (const b of cat.cities) {
+    if (a.id === b.id) continue;
+    const r = await api('GET', `/api/search?origin=${a.id}&dest=${b.id}&date=${date}&pax=1`);
+    if (r.status !== 200 || !r.data.length) sin.push(`${a.name} → ${b.name}`);
+  }
+  assert.deepEqual(sin, [], 'parejas sin viaje');
 });

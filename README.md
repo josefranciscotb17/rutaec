@@ -4,7 +4,7 @@ Sistema web (computador y celular, instalable como PWA) para que las cooperativa
 
 Este repositorio implementa el **Documento de Diseño v1** (`docs/RutaEC_Documento_de_Diseno_v1.pdf`) y el proyecto de segundo parcial de UTA (base de datos + sitio web + datos de clase de buses/rotación + boleto tipo *wallet* con QR).
 
-> ✅ Listo para probar: al primer arranque se crea la base de datos con **3 cooperativas, 17 buses, 16 frecuencias, ~460 viajes, miles de boletos de ejemplo y 79 usuarios**.
+> ✅ Listo para probar: al primer arranque se crea la base de datos con **4 cooperativas, 25 buses, 20 frecuencias, ~580 viajes, miles de boletos de ejemplo y 93 usuarios**. Entre hoy y dentro de 14 días hay viaje entre cualquier par de ciudades.
 
 ---
 

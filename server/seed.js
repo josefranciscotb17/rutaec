@@ -80,6 +80,8 @@ async function run({ force = false } = {}) {
       { key: 'andina', name: 'Cooperativa de Transportes Andina Express', short: 'Andina Express', ruc: '1790012345001', color: '#134074', phone: '02 380 1000', city: 'Quito', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco Pichincha', 'Ahorros', '2200123456', 'Cooperativa Andina Express', '1790012345001'], bank2: ['Banco del Pacífico', 'Corriente', '7456123', 'Cooperativa Andina Express', '1790012345001'], nbuses: 7, plates: 'PBA', tpl: 'doble' },
       { key: 'costaazul', name: 'Compañía de Transportes Costa Azul', short: 'Costa Azul', ruc: '1391234567001', color: '#0A7E8C', phone: '05 262 4000', city: 'Manta', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Manta', office2T: TM, bank: ['Banco Guayaquil', 'Ahorros', '0034567812', 'Costa Azul Transportes S.A.', '1391234567001'], bank2: ['Produbanco', 'Ahorros', '12034567890', 'Costa Azul Transportes S.A.', '1391234567001'], nbuses: 5, plates: 'MBA', tpl: 'simple' },
       { key: 'sierraverde', name: 'Cooperativa de Transportes Sierra Verde', short: 'Sierra Verde', ruc: '0190456789001', color: '#2E7D32', phone: '07 410 2000', city: 'Cuenca', office: 'Oficina Terminal Guayaquil', officeT: TG, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco del Austro', 'Ahorros', '1203456789', 'Cooperativa Sierra Verde', '0190456789001'], bank2: ['Banco Pichincha', 'Corriente', '3100456789', 'Cooperativa Sierra Verde', '0190456789001'], nbuses: 5, plates: 'ABC', tpl: 'simple' },
+      // HU-51: cooperativa con dos recorridos nacionales que pasan por las 14 ciudades, para que cualquier origen y destino tenga viaje
+      { key: 'nacional', name: 'Cooperativa de Transportes Ruta Nacional', short: 'Ruta Nacional', ruc: '1791234567001', color: '#6A1B9A', phone: '02 600 3000', city: 'Quito', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Guayaquil', office2T: TG, bank: ['Produbanco', 'Corriente', '02005123456', 'Cooperativa Ruta Nacional', '1791234567001'], bank2: ['Banco Pichincha', 'Ahorros', '2201987654', 'Cooperativa Ruta Nacional', '1791234567001'], nbuses: 8, plates: 'PNA', tpl: 'simple' },
     ];
     const FREQS = {
       andina: [
@@ -98,6 +100,12 @@ async function run({ force = false } = {}) {
         [TG, TMA, '09:00', 180, [[TG, 0, 0], [TMA, 180, 190]], 550],
       ],
     };
+    // Recorrido nacional (HU-51): [terminal, km acumulados]; el minuto de cada parada sale de los km (unos 100 km/h).
+    // Ida y vuelta, a las 05:00 y a las 17:00: toda pareja de ciudades queda cubierta en los dos sentidos.
+    const NAC = [[TIB, 0], [TQ, 115], [TL, 205], [TA, 250], [term['Terminal Terrestre Baños'], 290], [TR, 350], [TC, 600], [term['Terminal Terrestre Reina del Cisne'], 810], [TMA, 1050], [TG, 1240], [TP, 1440], [TM, 1480], [term['Terminal Terrestre Esmeraldas'], 1880], [TSD, 2065]];
+    const nacStops = (list) => { const k0 = list[0][1]; return list.map(([t, km]) => [t, Math.round(Math.abs(km - k0) * 0.6), Math.abs(km - k0)]); };
+    const NAC_IDA = nacStops(NAC), NAC_VUELTA = nacStops([...NAC].reverse()), NAC_MIN = NAC_IDA[NAC_IDA.length - 1][1];
+    FREQS.nacional = [['05:00', NAC_IDA], ['17:00', NAC_IDA], ['05:00', NAC_VUELTA], ['17:00', NAC_VUELTA]].map(([hh, st]) => [st[0][0], st[st.length - 1][0], hh, NAC_MIN, st, 3500]);
     const AMEN = [['Aire acondicionado', 'WiFi', 'Baño', 'Pantallas'], ['Aire acondicionado', 'Baño', 'Cargadores USB'], ['Baño', 'Música', 'Cargadores USB']];
     const CH = ['Hino', 'Mercedes-Benz', 'Volvo', 'Scania', 'Volkswagen'], BO = ['Busscar', 'Marcopolo', 'Varma', 'Picasso', 'Metrobus'];
     const ctx = {};
@@ -159,7 +167,7 @@ async function run({ force = false } = {}) {
     }
 
     /* ---- Ventas de demostración ---- */
-    const officeUser = (key, n = 1) => db.prepare('SELECT * FROM users WHERE email=?').get(`oficina${n === 2 ? '2' : ''}.${key}@rutaec.test`);
+    const officeUser = (key) => db.prepare('SELECT * FROM users WHERE email=?').get(`oficina.${key}@rutaec.test`);
     const sessions = {};
     for (const C of COOPS) { const u = officeUser(C.key); sessions[C.key] = ins('INSERT INTO cash_sessions(user_id,office_id,opened_at,opening_cents) VALUES(?,?,?,5000)', u.id, u.office_id, `${T} 06:00:00`); }
 
