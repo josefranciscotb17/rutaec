@@ -27,8 +27,7 @@ const addD = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.ge
 const STATUS = { RESERVADO: ['warn', 'Reservado'], EN_REVISION: ['info', 'En revisión'], PAGADO: ['ok', 'Pagado'], EXPIRADO: ['gray', 'Expirado'], CANCELADO: ['err', 'Cancelado'], VALIDO: ['ok', 'Válido'], ABORDADO: ['info', 'Abordado'], BAJO: ['gray', 'Finalizado'], ANULADO: ['err', 'Anulado'], NO_SHOW: ['gray', 'No se presentó'], PROGRAMADO: ['info', 'Programado'], ABORDANDO: ['warn', 'Abordando'], EN_RUTA: ['ok', 'En ruta'], FINALIZADO: ['gray', 'Finalizado'], APROBADO: ['ok', 'Aprobado'], RECHAZADO: ['err', 'Rechazado'], PENDIENTE: ['warn', 'Pendiente'], ACTIVO: ['ok', 'Activo'], MANTENIMIENTO: ['warn', 'Mantenimiento'], BAJA: ['err', 'De baja'], BORRADOR: ['warn', 'Borrador'], PUBLICADA: ['ok', 'Publicada'] };
 const chip = (s) => { const [c, t] = STATUS[s] || ['', s]; return html`<span class="chip ${c}">${t}</span>`; };
 const ROLE = { SUPERADMIN: 'Administrador', COOP_ADMIN: 'Cooperativa', OFFICE: 'Oficinista', BUS: 'Bus', CLIENT: 'Cliente' };
-const CREW_POS = { CHOFER: 'chofer', AYUDANTE: 'ayudante' };
-const roleName = (u) => (u.role === 'BUS' && u.crew_position ? `Bus (${CREW_POS[u.crew_position]})` : ROLE[u.role] || u.role);
+const roleName = (u) => ROLE[u.role] || u.role; // HU-51: Bus es un solo rol, sin chofer ni ayudante
 /** Logo de la cooperativa (HU-49): imagen si existe, si no la inicial sobre su color */
 const coopLogo = (logo, name, color, size = 28) => (logo ? html`<img src="${logo}" alt="Logo de ${name}" class="clogo" style="width:${size}px;height:${size}px">` : html`<span class="clogo" style="width:${size}px;height:${size}px;background:${color || 'var(--primary)'}">${String(name || '?').slice(0, 1)}</span>`);
 /* HU-41: el servidor calcula la categoría con la fecha de nacimiento y el carné CONADIS; nadie la elige */

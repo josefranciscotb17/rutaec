@@ -26,7 +26,6 @@ router.get('/driver/history', ...crew, (req, res) => {
 });
 router.post('/driver/trips/:id/start', ...crew, (req, res) => {
   const t = myTrip(req, req.params.id);
-  if (t.driver_id !== req.user.id) throw httpError(403, 'Solo el chofer puede iniciar el viaje');
   if (!['PROGRAMADO', 'ABORDANDO'].includes(t.status)) throw httpError(409, 'El viaje no se puede iniciar (estado ' + t.status + ')');
   if (t.date > nowLocal().slice(0, 10)) throw httpError(409, 'Aún no es la fecha del viaje');
   db.prepare("UPDATE trips SET status='EN_RUTA', started_at=? WHERE id=?").run(nowLocal(), t.id);
@@ -35,7 +34,6 @@ router.post('/driver/trips/:id/start', ...crew, (req, res) => {
 });
 router.post('/driver/trips/:id/finish', ...crew, (req, res) => {
   const t = myTrip(req, req.params.id);
-  if (t.driver_id !== req.user.id) throw httpError(403, 'Solo el chofer puede finalizar el viaje');
   if (t.status !== 'EN_RUTA') throw httpError(409, 'El viaje no está en ruta');
   tx(() => {
     db.prepare("UPDATE trips SET status='FINALIZADO', finished_at=? WHERE id=?").run(nowLocal(), t.id);

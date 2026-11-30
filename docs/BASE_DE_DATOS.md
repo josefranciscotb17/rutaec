@@ -36,7 +36,7 @@ erDiagram
 |---|---|
 | Configuración | `settings` (clave/valor JSON: marca, reglas, textos legales) |
 | Geografía | `provinces`, `cities`, `terminals` |
-| Organización | `cooperatives`, `offices`, `bank_accounts`, `users` (5 roles: SUPERADMIN, COOP_ADMIN, OFFICE, BUS con `crew_position`, CLIENT) |
+| Organización | `cooperatives`, `offices`, `bank_accounts`, `users` (5 roles: SUPERADMIN, COOP_ADMIN, OFFICE, BUS, CLIENT; `crew_position` se conserva por el esquema, pero Bus es un solo rol desde HU-51) |
 | Flota | `bus_groups`, `buses` (`has_bathroom`), `seat_types`, `seat_templates` (`has_bathroom`, `locked`), `bus_seats` (`kind`), `bus_photos` |
 | Operación | `frequencies`, `frequency_stops`, `fares`, `season_rules`, `route_sheets`, `route_sheet_entries`, `trips` |
 | Ventas | `passengers`, `orders`, `tickets`, `payments`, `cash_sessions`, `print_jobs` |

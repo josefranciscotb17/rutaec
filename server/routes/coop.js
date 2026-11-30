@@ -97,8 +97,10 @@ function checkStaff(b, id) {
   if (!validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (!STAFF_ROLES.includes(b.role)) throw httpError(400, 'Rol inválido');
   if (b.cedula && !validCedula(b.cedula)) throw httpError(400, 'Cédula inválida');
-  if (b.role === 'BUS') { if (!['CHOFER', 'AYUDANTE'].includes(b.crew_position)) throw httpError(400, 'Indica si es chofer o ayudante'); } else b.crew_position = null;
-  if (b.role === 'BUS' && b.crew_position === 'CHOFER' && b.license_expires && b.license_expires < today()) throw httpError(400, 'La licencia del chofer está vencida');
+  // HU-51: un solo rol Bus, sin chofer ni ayudante. La columna crew_position se conserva solo porque el CHECK de la
+  // migración 002 la exige para BUS; la aplicación ya no la pide ni la usa.
+  b.crew_position = b.role === 'BUS' ? 'CHOFER' : null;
+  if (b.role === 'BUS' && b.license_expires && b.license_expires < today()) throw httpError(400, 'La licencia está vencida');
   const dup = db.prepare('SELECT id FROM users WHERE email=? AND id<>?').get(b.email, id || 0);
   if (dup) throw httpError(409, 'Ya existe un usuario con ese correo');
 }
@@ -374,8 +376,9 @@ function sheetInputs(cid, b) {
   // La hoja de ruta de un grupo solo usa las frecuencias de ese grupo (relación grupo ↔ frecuencias ↔ buses, HU-39)
   let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND group_id=? AND active=1 ORDER BY depart_time,id').all(cid, group.id);
   if (Array.isArray(b.frequency_ids) && b.frequency_ids.length) freqs = b.frequency_ids.map(id => freqs.find(f => f.id === +id)).filter(Boolean);
-  const drivers = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='CHOFER' AND active=1 ORDER BY id").all(cid);
-  const assistants = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND crew_position='AYUDANTE' AND active=1 ORDER BY id").all(cid);
+  // HU-51: todo el personal Bus rota; el segundo tripulante sale de la misma lista desplazada a la mitad, así nunca coincide con el primero
+  const crew = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND active=1 ORDER BY id").all(cid), half = Math.ceil(crew.length / 2);
+  const drivers = crew, assistants = crew.length > 1 ? [...crew.slice(half), ...crew.slice(0, half)] : [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b.end_date || '') || b.end_date < b.start_date) throw httpError(400, 'Rango de fechas inválido');
   if ((new Date(b.end_date) - new Date(b.start_date)) / 864e5 > 92) throw httpError(400, 'El rango máximo es de 93 días');
   return { group, buses, freqs, drivers, assistants };
@@ -513,7 +516,7 @@ router.get('/coop/dashboard', read, (req, res) => {
     buses: db.prepare("SELECT status, COUNT(*) c FROM buses WHERE coop_id=? GROUP BY status").all(cid),
     alerts: [
       ...db.prepare("SELECT 'Revisión técnica por vencer: bus ' || number || ' (' || tech_review_expires || ')' a FROM buses WHERE coop_id=? AND status='ACTIVO' AND tech_review_expires IS NOT NULL AND tech_review_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
-      ...db.prepare("SELECT 'Licencia por vencer: ' || nombres || ' ' || apellidos || ' (' || license_expires || ')' a FROM users WHERE coop_id=? AND role='BUS' AND crew_position='CHOFER' AND active=1 AND license_expires IS NOT NULL AND license_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
+      ...db.prepare("SELECT 'Licencia por vencer: ' || nombres || ' ' || apellidos || ' (' || license_expires || ')' a FROM users WHERE coop_id=? AND role='BUS' AND active=1 AND license_expires IS NOT NULL AND license_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
     ],
   });
 });

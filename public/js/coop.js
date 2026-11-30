@@ -77,11 +77,12 @@ route('/coop/trips', async (p, q) => {
   window.__trips = trips;
 }, CO);
 App.A.coopDate = (el) => go('/coop/trips?date=' + el.value);
-async function staffLists() { const u = await api('/coop/users'); return { drivers: u.filter((x) => x.role === 'BUS' && x.crew_position === 'CHOFER' && x.active), assistants: u.filter((x) => x.role === 'BUS' && x.crew_position === 'AYUDANTE' && x.active), buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
+// HU-51: un solo rol Bus; cualquiera del personal Bus puede ir como chofer o como acompañante
+async function staffLists() { const u = await api('/coop/users'), crew = u.filter((x) => x.role === 'BUS' && x.active); return { drivers: crew, assistants: crew, buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
 App.A.tripEdit = async (el) => {
   const t = window.__trips.find((x) => String(x.id) === el.dataset.id), L = await staffLists();
   modal('Asignar viaje ' + ftime(t.depart_at), html`<form data-submit="tripSave" data-id="${t.id}"><div class="frm"><div><label>Bus</label><select name="bus_id">${opts(L.buses, t.bus_id, (b) => b.id, (b) => `${b.number} · ${b.plate}`)}</select></div><div><label>Chofer</label><select name="driver_id"><option value="">—</option>${opts(L.drivers, t.driver_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div>
-    <div><label>Ayudante</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
+    <div><label>Acompañante (opcional)</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
 };
 App.A.tripSave = (f) => guard($('button', f), async () => { const o = formObj(f); await api('/coop/trips/' + f.dataset.id, { method: 'PUT', body: { bus_id: +o.bus_id, driver_id: o.driver_id ? +o.driver_id : null, assistant_id: o.assistant_id ? +o.assistant_id : null, platform: o.platform } }); closeModal(); toast('Guardado', 'ok'); dispatch(); });
 App.A.tripCancel = async (el) => { const r = await promptBox('Cancelar viaje', 'Motivo (se notificará a los pasajeros)', { area: true, okLabel: 'Cancelar viaje' }); if (!r) return; try { const x = await api(`/coop/trips/${el.dataset.id}/cancel`, { method: 'POST', body: { reason: r } }); toast(`Viaje cancelado. ${x.orders} órdenes afectadas, ${x.refunds_pending} con devolución pendiente.`, 'ok'); dispatch(); } catch (e) { toast(e.message, 'err'); } };
@@ -313,11 +314,11 @@ route('/coop/staff', async () => {
   await crudRender($('#crud_staff'), {
     key: 'staff', title: '', url: '/coop/users', single: 'usuario', newLabel: 'Nuevo usuario', wide: true,
     load: async () => ({ offices: await api('/coop/offices') }),
-    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => roleName(r)], ['Licencia', (r) => (r.crew_position === 'CHOFER' ? `${r.license || '—'} (${r.license_expires || '—'})` : '—')], ['Activo', (r) => yesno(r.active)]],
+    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => roleName(r)], ['Licencia', (r) => (r.role === 'BUS' && r.license ? `${r.license} (${r.license_expires || '—'})` : '—')], ['Activo', (r) => yesno(r.active)]],
     extra: (r) => html`<button class="btn sm sec" data-act="resetPass" data-id="${r.id}">Clave</button> `,
     fields: (c) => [{ name: 'nombres', label: 'Nombres', required: true }, { name: 'apellidos', label: 'Apellidos', required: true }, { name: 'email', label: 'Correo', type: 'email', required: true }, { name: 'cedula', label: 'Cédula', maxlength: 10 }, { name: 'phone', label: 'Celular' },
-      { name: 'role', label: 'Rol', type: 'select', options: [['BUS', 'Bus (chofer o ayudante)'], ['COOP_ADMIN', 'Cooperativa']] }, { name: 'crew_position', label: 'Posición en el bus', type: 'select', empty: '— no aplica —', options: [['CHOFER', 'Chofer'], ['AYUDANTE', 'Ayudante']] },
-      { name: 'license', label: 'N.º de licencia (choferes)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
+      { name: 'role', label: 'Rol', type: 'select', options: [['BUS', 'Bus'], ['COOP_ADMIN', 'Cooperativa']] },
+      { name: 'license', label: 'N.º de licencia (si conduce)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
   });
 }, CO);
 App.A.resetPass = async (el) => { if (!(await confirmBox('Restablecer contraseña', 'Se generará una contraseña temporal nueva.', 'Restablecer'))) return; try { const r = await api(`/coop/users/${el.dataset.id}/reset-password`, { method: 'POST' }); modal('Contraseña temporal', html`<div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`); } catch (e) { toast(e.message, 'err'); } };

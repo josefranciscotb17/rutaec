@@ -128,9 +128,10 @@ async function run({ force = false } = {}) {
       mk(`gerente.${C.key}@rutaec.test`, 'Gerente', C.short, 'COOP_ADMIN');
       user(`oficina.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { void: true }); // ventanilla global (HU-48): sin cooperativa
       user(`oficina2.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE');
-      for (let i = 1; i <= C.nbuses; i++) {
-        staff.drivers.push({ id: mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', license: 'E' + (1000000 + i * 1111 + cid), licExp: addDays(T, i === 2 ? 20 : 400) }) });
-        staff.assistants.push({ id: mk(`ayudante${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'AYUDANTE' }) });
+      // HU-51: un solo rol Bus. Dos tripulantes por bus (el segundo acompaña); crew_position queda en CHOFER por el CHECK de la migración 002
+      for (let i = 1; i <= C.nbuses * 2; i++) {
+        const id = mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', license: 'E' + (1000000 + i * 1111 + cid), licExp: addDays(T, i === 2 ? 20 : 400) });
+        (i <= C.nbuses ? staff.drivers : staff.assistants).push({ id });
       }
       // Frecuencias + tarifas
       const fids = [];
@@ -271,7 +272,7 @@ function defensa() {
     st.forEach((s) => db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(fid, s.ord, s.terminal_id, s.minutes, s.km, s.days));
     autoFares(st, 600).forEach((f) => db.prepare('INSERT INTO fares(frequency_id,from_ord,to_ord,price_cents) VALUES(?,?,?,?)').run(fid, f.from_ord, f.to_ord, f.price_cents));
     // Los próximos 7 días esa frecuencia la hace el bus 50
-    const drv = one("SELECT id FROM users WHERE email='chofer1.andina@rutaec.test'").id, ayu = one("SELECT id FROM users WHERE email='ayudante1.andina@rutaec.test'").id;
+    const drv = one("SELECT id FROM users WHERE email='chofer1.andina@rutaec.test'").id, ayu = one("SELECT id FROM users WHERE email='chofer2.andina@rutaec.test'").id;
     let moved = 0;
     for (let d = 1; d <= 7; d++) { db.prepare("INSERT INTO trips(frequency_id,bus_id,date,depart_at,driver_id,assistant_id,platform,status) VALUES(?,?,?,?,?,?,'12','PROGRAMADO')").run(fid, bus, addDays(T, d), `${addDays(T, d)} 15:30:00`, drv, ayu); moved++; }
     // 3. Colores secundarios y redes de las cooperativas (HU-38)

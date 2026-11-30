@@ -183,10 +183,9 @@ test('roles oficiales y CHECK de cooperativa (HU-36)', async () => {
   const chofer = await login('chofer1.andina@rutaec.test');
   assert.equal((await api('GET', '/api/driver/trips', { token: chofer })).status, 200);
   const g = await login('gerente.andina@rutaec.test');
-  const sinPos = await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Ana', apellidos: 'Ruiz', email: 'bus.sinpos@t.ec', role: 'BUS' } });
-  assert.equal(sinPos.status, 400);
-  const ok = await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Ana', apellidos: 'Ruiz', email: 'bus.ayu@t.ec', role: 'BUS', crew_position: 'AYUDANTE' } });
-  assert.equal(ok.status, 201);
+  // HU-51: un solo rol Bus; ya no se pide chofer o ayudante
+  const bus = await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Ana', apellidos: 'Ruiz', email: 'bus.unico@t.ec', role: 'BUS' } });
+  assert.equal(bus.status, 201);
 });
 
 test('ventanilla global: el oficinista vende y valida pagos de todas las cooperativas (HU-48)', async () => {
@@ -406,4 +405,12 @@ test('buses del grupo: se asignan desde el grupo y ninguno queda sin grupo (HU-5
   assert.equal(quitar.status, 400); assert.match(quitar.data.error, /asígnalo a otro grupo/);
   const ajeno = (await api('GET', '/api/coop/buses', { token: await login('gerente.costaazul@rutaec.test') })).data[0];
   assert.equal((await api('PUT', `/api/coop/bus-groups/${ng.data.id}/buses`, { token: g, body: { bus_ids: [b1.id, b2.id, ajeno.id] } })).status, 404);
+});
+
+test('un solo rol Bus: el acompañante también inicia y finaliza el viaje (HU-51)', async () => {
+  const row = db.prepare("SELECT t.id, u.email FROM trips t JOIN users u ON u.id=t.assistant_id WHERE t.date=? AND t.status='PROGRAMADO' ORDER BY t.id LIMIT 1").get(util.today());
+  assert.ok(row, 'hay un viaje de hoy con acompañante');
+  const tok = await login(row.email);
+  assert.equal((await api('POST', `/api/driver/trips/${row.id}/start`, { token: tok })).status, 200);
+  assert.equal((await api('POST', `/api/driver/trips/${row.id}/finish`, { token: tok })).status, 200);
 });
