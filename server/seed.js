@@ -102,10 +102,11 @@ async function run({ force = false } = {}) {
     };
     // Recorrido nacional (HU-51): [terminal, km acumulados]; el minuto de cada parada sale de los km (unos 100 km/h).
     // Ida y vuelta, a las 05:00 y a las 17:00: toda pareja de ciudades queda cubierta en los dos sentidos.
+    // Orden ida → vuelta → ida → vuelta: la rotación avanza una posición por día, así cada bus sale del extremo al que llegó.
     const NAC = [[TIB, 0], [TQ, 115], [TL, 205], [TA, 250], [term['Terminal Terrestre Baños'], 290], [TR, 350], [TC, 600], [term['Terminal Terrestre Reina del Cisne'], 810], [TMA, 1050], [TG, 1240], [TP, 1440], [TM, 1480], [term['Terminal Terrestre Esmeraldas'], 1880], [TSD, 2065]];
     const nacStops = (list) => { const k0 = list[0][1]; return list.map(([t, km]) => [t, Math.round(Math.abs(km - k0) * 0.6), Math.abs(km - k0)]); };
     const NAC_IDA = nacStops(NAC), NAC_VUELTA = nacStops([...NAC].reverse()), NAC_MIN = NAC_IDA[NAC_IDA.length - 1][1];
-    FREQS.nacional = [['05:00', NAC_IDA], ['17:00', NAC_IDA], ['05:00', NAC_VUELTA], ['17:00', NAC_VUELTA]].map(([hh, st]) => [st[0][0], st[st.length - 1][0], hh, NAC_MIN, st, 3500]);
+    FREQS.nacional = [['05:00', NAC_IDA], ['05:00', NAC_VUELTA], ['17:00', NAC_IDA], ['17:00', NAC_VUELTA]].map(([hh, st]) => [st[0][0], st[st.length - 1][0], hh, NAC_MIN, st, 3500]);
     const AMEN = [['Aire acondicionado', 'WiFi', 'Baño', 'Pantallas'], ['Aire acondicionado', 'Baño', 'Cargadores USB'], ['Baño', 'Música', 'Cargadores USB']];
     const CH = ['Hino', 'Mercedes-Benz', 'Volvo', 'Scania', 'Volkswagen'], BO = ['Busscar', 'Marcopolo', 'Varma', 'Picasso', 'Metrobus'];
     const ctx = {};
