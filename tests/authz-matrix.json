@@ -465,6 +465,9 @@
  "PUT /api/coop/bus-groups/:id": [
   "COOP_ADMIN"
  ],
+ "PUT /api/coop/bus-groups/:id/buses": [
+  "COOP_ADMIN"
+ ],
  "PUT /api/coop/buses/:id": [
   "COOP_ADMIN"
  ],

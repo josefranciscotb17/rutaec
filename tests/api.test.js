@@ -394,3 +394,16 @@ test('datos sensibles: auditoría y respuestas sin fecha de nacimiento ni carné
   for (const secret of ['1988-07-14', '1799887766', ced]) assert.ok(!all.includes(secret), `la auditoría no contiene ${secret} en claro`);
   assert.equal(redact({ a: { cedula: '1712345678' } }).a.cedula, '******5678');
 });
+
+test('buses del grupo: se asignan desde el grupo y ninguno queda sin grupo (HU-51)', async () => {
+  const g = await login('gerente.andina@rutaec.test');
+  const buses = (await api('GET', '/api/coop/buses', { token: g })).data, [b1, b2] = buses;
+  const ng = await api('POST', '/api/coop/bus-groups', { token: g, body: { name: 'Grupo de prueba HU-51' } }); assert.equal(ng.status, 201);
+  const put = await api('PUT', `/api/coop/bus-groups/${ng.data.id}/buses`, { token: g, body: { bus_ids: [b1.id, b2.id] } }); assert.equal(put.status, 200);
+  const grp = (await api('GET', '/api/coop/bus-groups', { token: g })).data.find((x) => x.id === ng.data.id);
+  assert.deepEqual([...grp.bus_ids].sort(), [b1.id, b2.id].sort());
+  const quitar = await api('PUT', `/api/coop/bus-groups/${ng.data.id}/buses`, { token: g, body: { bus_ids: [b1.id] } });
+  assert.equal(quitar.status, 400); assert.match(quitar.data.error, /asígnalo a otro grupo/);
+  const ajeno = (await api('GET', '/api/coop/buses', { token: await login('gerente.costaazul@rutaec.test') })).data[0];
+  assert.equal((await api('PUT', `/api/coop/bus-groups/${ng.data.id}/buses`, { token: g, body: { bus_ids: [b1.id, b2.id, ajeno.id] } })).status, 404);
+});

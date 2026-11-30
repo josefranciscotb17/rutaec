@@ -73,7 +73,19 @@ router.post('/coop/logo', write, imageUpload, (req, res) => {
 crud('/coop/bank-accounts', 'bank_accounts', ['bank', 'type', 'number', 'holder', 'holder_id', 'active'], { order: 'bank', validate: (b) => { need(b.bank, 'Indica el banco'); need(b.number, 'Indica el número de cuenta'); need(b.holder, 'Indica el titular'); b.active = b.active ?? 1; b.type = b.type || 'Ahorros'; } });
 crud('/coop/offices', 'offices', ['terminal_id', 'name', 'printer_width', 'auto_print'], { order: 'name', validate: (b) => { need(b.name, 'Indica el nombre'); b.printer_width = [58, 80].includes(+b.printer_width) ? +b.printer_width : 80; b.auto_print = b.auto_print ? 1 : 0; } });
 crud('/coop/seat-types', 'seat_types', ['name', 'factor_pct', 'description'], { order: 'factor_pct', validate: (b) => { need(b.name, 'Indica el nombre'); b.factor_pct = Math.max(10, Math.min(500, +b.factor_pct || 100)); } });
-crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name', validate: (b) => need(b.name, 'Indica el nombre del grupo'), extra: (g) => ({ ...g, buses: db.prepare("SELECT COUNT(*) c FROM buses WHERE group_id=? AND status='ACTIVO'").get(g.id).c }) });
+crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name', validate: (b) => need(b.name, 'Indica el nombre del grupo'), extra: (g) => ({ ...g, buses: db.prepare("SELECT COUNT(*) c FROM buses WHERE group_id=? AND status='ACTIVO'").get(g.id).c, bus_ids: db.prepare('SELECT id FROM buses WHERE group_id=? ORDER BY number+0, number').all(g.id).map((x) => x.id) }) });
+/* Buses del grupo (HU-51): se eligen al crear o editar el grupo. Un bus no puede quedar sin grupo:
+   para sacarlo de este, se asigna a otro grupo. */
+router.put('/coop/bus-groups/:id/buses', write, (req, res) => {
+  const cid = coopId(req), g = own('bus_groups', req.params.id, cid);
+  const ids = [...new Set((Array.isArray(req.body && req.body.bus_ids) ? req.body.bus_ids : []).map(Number))];
+  for (const id of ids) own('buses', id, cid);
+  const out = db.prepare('SELECT id, number FROM buses WHERE group_id=? AND coop_id=?').all(g.id, cid).filter((b) => !ids.includes(b.id));
+  if (out.length) throw httpError(400, `Para sacar ${out.length === 1 ? 'el bus ' + out[0].number : 'los buses ' + out.map((b) => b.number).join(', ')} de este grupo, asígnalo a otro grupo`);
+  tx(() => { for (const id of ids) db.prepare('UPDATE buses SET group_id=? WHERE id=?').run(g.id, id); })();
+  audit(req, 'update', 'bus_groups', g.id, null, { bus_ids: ids });
+  res.json({ ok: true, buses: ids.length });
+});
 
 /* ---------- Personal ---------- */
 const STAFF_ROLES = ['COOP_ADMIN', 'BUS']; // los oficinistas son de la ventanilla global y los crea el Administrador (HU-48)

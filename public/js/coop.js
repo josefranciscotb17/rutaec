@@ -9,6 +9,10 @@ function fieldHtml(f, v) {
   const val = v == null ? (f.def ?? '') : v, req = f.required ? raw('required') : '', cls = f.full ? 'full' : '';
   let input;
   if (f.type === 'select') input = html`<select name="${f.name}" ${req}>${f.empty ? html`<option value="">${f.empty}</option>` : ''}${(f.options || []).map((o) => html`<option value="${o[0]}" ${String(o[0]) === String(val) ? raw('selected') : ''}>${o[1]}</option>`)}</select>`;
+  else if (f.type === 'checks') { // varias opciones marcables (p. ej. los buses de un grupo)
+    const on = (Array.isArray(val) ? val : []).map(String);
+    input = html`<div class="row" style="flex-wrap:wrap;gap:6px 18px">${(f.options || []).length ? f.options.map((o) => html`<label style="font-weight:400"><input type="checkbox" name="${f.name}" value="${o[0]}" ${on.includes(String(o[0])) ? raw('checked') : ''}> ${o[1]}</label>`) : html`<span class="small muted">${f.none || 'Sin opciones'}</span>`}</div>`;
+  }
   else if (f.type === 'checkbox') return html`<div class="${cls}"><label><input type="checkbox" name="${f.name}" ${val === 1 || val === true || val === '1' ? raw('checked') : ''}> ${f.label}</label></div>`;
   else if (f.type === 'textarea') input = html`<textarea name="${f.name}" rows="3" ${req}>${val}</textarea>`;
   else input = html`<input name="${f.name}" type="${f.type || 'text'}" value="${val}" ${f.step ? raw(`step="${f.step}"`) : ''} ${f.min != null ? raw(`min="${f.min}"`) : ''} ${f.max != null ? raw(`max="${f.max}"`) : ''} ${f.maxlength ? raw(`maxlength="${f.maxlength}"`) : ''} ${f.ph ? raw(`placeholder="${esc(f.ph)}"`) : ''} ${req}>`;
@@ -33,7 +37,8 @@ App.A.crSave = async (f) => {
   const s = CR[f.dataset.k], id = f.dataset.id, fields = typeof s.fields === 'function' ? s.fields(s.ctx, null) : s.fields, o = formObj(f), body = {};
   for (const fl of fields) {
     const v = o[fl.name];
-    if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
+    if (fl.type === 'checks') body[fl.name] = [...f.querySelectorAll(`input[name="${fl.name}"]:checked`)].map((x) => Number(x.value));
+    else if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
     else if (fl.type === 'number') body[fl.name] = v === '' || v == null ? null : (fl.cents ? Math.round(parseFloat(v) * 100) : Number(v));
     else if (fl.num) body[fl.name] = v === '' ? null : Number(v);
     else if (v !== undefined) body[fl.name] = v;
@@ -41,6 +46,7 @@ App.A.crSave = async (f) => {
   if (s.transform) s.transform(body);
   await guard($('button', f), async () => {
     const r = await api(id ? `${s.url}/${id}` : s.url, { method: id ? 'PUT' : 'POST', body });
+    if (s.after) await s.after(r, body, id); // pasos extra después de guardar (p. ej. buses del grupo)
     closeModal(); toast('Guardado', 'ok');
     const temp = r && (r.temp_password || r.admin_temp_password); // admin_temp_password: administrador inicial de una cooperativa nueva
     if (temp) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${temp}</div>`);
@@ -205,7 +211,13 @@ App.A.fqDel = async (el) => { if (!(await confirmBox('Eliminar frecuencia', 'Si 
 route('/coop/buses', async (p, q) => {
   const tab = q.tab || 'buses';
   paint(view(), html`<h1>Flota</h1><div class="tabs"><a class="${tab === 'buses' ? 'on' : ''}" href="#/coop/buses?tab=buses">Buses</a><a class="${tab === 'groups' ? 'on' : ''}" href="#/coop/buses?tab=groups">Grupos para hoja de ruta</a></div><div id="crud_${tab}"></div>`);
-  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true }] });
+  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', wide: true,
+    load: async () => ({ buses: await api('/coop/buses') }),
+    cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]],
+    fields: (c, row) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true },
+      { name: 'bus_ids', label: 'Buses del grupo', type: 'checks', full: true, none: 'Todavía no hay buses: créalos en la pestaña Buses.', hint: 'Marca los buses que rotan en este grupo. Si un bus está en otro grupo, se mueve a este.',
+        options: c.buses.map((b) => [b.id, `N.º ${b.number} · ${b.plate}${b.group_name && (!row || b.group_id !== row.id) ? ` (ahora en ${b.group_name})` : ''}`]) }],
+    after: (r, body, id) => api(`/coop/bus-groups/${id || r.id}/buses`, { method: 'PUT', body: { bus_ids: body.bus_ids || [] } }) });
   const spec = {
     key: 'buses', title: '', url: '/coop/buses', single: 'bus', newLabel: 'Nuevo bus', wide: true,
     load: async () => ({ groups: await api('/coop/bus-groups'), tpls: await api('/coop/seat-templates') }),
