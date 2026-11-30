@@ -18,13 +18,14 @@ async function crudRender(box, spec) {
   CR[spec.key] = spec;
   if (spec.load) spec.ctx = await spec.load();
   spec.rows = await api(spec.url);
-  const w = canWrite() && spec.write !== false;
-  paint(box, html`<div class="card">${spec.title ? html`<div class="row spread mb"><h2 style="margin:0">${spec.title}</h2>${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
+  const w = (spec.canWrite ? spec.canWrite() : canWrite()) && spec.write !== false;
+  // El botón «+ Nuevo» se muestra aunque la tabla no tenga título (Cooperativas, Flota y Personal no lo tienen)
+  paint(box, html`<div class="card">${spec.title || w ? html`<div class="row spread mb">${spec.title ? html`<h2 style="margin:0">${spec.title}</h2>` : html`<span></span>`}${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
     ${spec.rows.length ? tbl([...spec.cols.map((c) => c[0]), ''], spec.rows.map((r) => html`<tr>${spec.cols.map((c) => html`<td>${c[1](r, spec.ctx)}</td>`)}<td class="right nowrap">${spec.extra ? spec.extra(r) : ''}${w ? html`<button class="btn sm sec" data-act="crEdit" data-k="${spec.key}" data-id="${r.id}">Editar</button> ${spec.del === false ? '' : html`<button class="btn sm err" data-act="crDel" data-k="${spec.key}" data-id="${r.id}">✕</button>`}` : ''}</td></tr>`)) : empty(spec.emptyMsg || 'Sin registros todavía.')}</div>`);
 }
 function crudForm(k, id) {
   const s = CR[k], row = id ? s.rows.find((r) => String(r.id) === String(id)) : null, fields = typeof s.fields === 'function' ? s.fields(s.ctx, row) : s.fields;
-  modal((row ? 'Editar ' : 'Nuevo ') + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
+  modal(row ? 'Editar ' + (s.single || 'registro') : s.newLabel || 'Nuevo ' + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
 }
 App.A.crNew = (el) => crudForm(el.dataset.k);
 App.A.crEdit = (el) => crudForm(el.dataset.k, el.dataset.id);
@@ -41,7 +42,8 @@ App.A.crSave = async (f) => {
   await guard($('button', f), async () => {
     const r = await api(id ? `${s.url}/${id}` : s.url, { method: id ? 'PUT' : 'POST', body });
     closeModal(); toast('Guardado', 'ok');
-    if (r && r.temp_password) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`);
+    const temp = r && (r.temp_password || r.admin_temp_password); // admin_temp_password: administrador inicial de una cooperativa nueva
+    if (temp) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${temp}</div>`);
     await crudRender($('#crud_' + s.key) || view(), s);
     if (s.onSaved) s.onSaved();
   });
