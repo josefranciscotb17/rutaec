@@ -4,7 +4,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
-## [0.6.0] - 2026-11-30 — Segunda presentación (control de cambios)
+## [0.6.0] - 2026-11-29 — Segunda presentación (control de cambios)
 
 ### Añadido
 - **Gobernanza y control de cambios (HU-31, HU-32):** `GOVERNANCE.md` con el comité de cambios, tipos ITIL (estándar, normal y emergencia) y proceso; plantilla de solicitud de cambio en issues de GitHub; etiquetas ITIL automáticas por rama; guía de estilo y flujo Git.
