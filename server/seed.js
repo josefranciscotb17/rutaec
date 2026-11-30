@@ -4,7 +4,7 @@
  */
 const bcrypt = require('bcryptjs');
 const fs = require('fs'), path = require('path');
-const { db, UPLOADS } = require('./db');
+const { db, tx, UPLOADS } = require('./db');
 const S = require('./lib/settings');
 const core = require('./lib/core');
 const { genLayout, syncSeats, autoFares } = require('./routes/coop');
@@ -251,7 +251,38 @@ async function run({ force = false } = {}) {
 }
 /** Escenario de la defensa v0.6.0 (HU-46). Se aplica después del seed normal: `node server/seed.js --reset --escenario defensa`. */
 function defensa() {
-  console.log('Escenario de defensa: cargado.');
+  const T = today(), one = (sql, ...p) => db.prepare(sql).get(...p);
+  const cid = one("SELECT coop_id FROM users WHERE email='gerente.andina@rutaec.test'").coop_id;
+  const grp = one('SELECT id FROM bus_groups WHERE coop_id=? ORDER BY id LIMIT 1', cid).id;
+  const term = (n) => one('SELECT id FROM terminals WHERE name=?', n).id;
+  const out = tx(() => {
+    // 1. Plantilla de 40 asientos con baño (38 vendibles, del 3 al 40) y bus 50 con esa plantilla (HU-37, HU-38)
+    const layout = genLayout({ total_seats: 40, cols: 4, vip_rows: 2, has_bathroom: true });
+    const tpl = db.prepare('INSERT INTO seat_templates(coop_id,name,floors,rows,cols,layout,has_bathroom) VALUES(?,?,1,?,?,?,1)').run(cid, 'Interprovincial 40 con baño', Math.max(...layout.map((s) => s.r)), Math.max(...layout.map((s) => s.c)), JSON.stringify(layout)).lastInsertRowid;
+    const bus = db.prepare(`INSERT INTO buses(coop_id,group_id,number,plate,color,year,chassis_brand,body_brand,model,floors,amenities,status,tech_review_expires,registration_expires,template_id,has_bathroom)
+      VALUES(?,?,'50','PDA-5050','Blanco',2024,'Mercedes-Benz','Miral','O500 RSD 2024',1,?, 'ACTIVO',?,?,?,1)`).run(cid, grp, JSON.stringify(['Aire acondicionado', 'WiFi', 'Cargadores USB']), addDays(T, 300), addDays(T, 300), tpl).lastInsertRowid;
+    syncSeats({ id: bus, coop_id: cid }, layout);
+    db.prepare("UPDATE bus_seats SET kind='DISCAPACIDAD' WHERE bus_id=? AND label IN ('7','8')").run(bus);
+    // 2. Frecuencia Quito → Riobamba 15:30 con resolución ANT y la parada de Ambato solo miércoles, jueves y viernes (HU-39)
+    const stops = [['Terminal Terrestre Quitumbe', 0, 0, '1111111'], ['Terminal Terrestre Latacunga', 90, 90, '1111111'], ['Terminal Terrestre Ambato', 150, 140, '0011100'], ['Terminal Terrestre Riobamba', 210, 190, '1111111']];
+    const fid = db.prepare(`INSERT INTO frequencies(coop_id,group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active)
+      VALUES(?,?,?,?,'15:30',210,'CON_PARADAS','ANT-DEF-2026-050','2026-11-02','1111111',1)`).run(cid, grp, term(stops[0][0]), term(stops[3][0])).lastInsertRowid;
+    const st = stops.map(([n, minutes, km, days], ord) => ({ ord, terminal_id: term(n), minutes, km, days }));
+    st.forEach((s) => db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(fid, s.ord, s.terminal_id, s.minutes, s.km, s.days));
+    autoFares(st, 600).forEach((f) => db.prepare('INSERT INTO fares(frequency_id,from_ord,to_ord,price_cents) VALUES(?,?,?,?)').run(fid, f.from_ord, f.to_ord, f.price_cents));
+    // Los próximos 7 días esa frecuencia la hace el bus 50
+    const drv = one("SELECT id FROM users WHERE email='chofer1.andina@rutaec.test'").id, ayu = one("SELECT id FROM users WHERE email='ayudante1.andina@rutaec.test'").id;
+    let moved = 0;
+    for (let d = 1; d <= 7; d++) { db.prepare("INSERT INTO trips(frequency_id,bus_id,date,depart_at,driver_id,assistant_id,platform,status) VALUES(?,?,?,?,?,?,'12','PROGRAMADO')").run(fid, bus, addDays(T, d), `${addDays(T, d)} 15:30:00`, drv, ayu); moved++; }
+    // 3. Colores secundarios y redes de las cooperativas (HU-38)
+    const brand = [['#F2B705', 'https://instagram.com/andinaexpress'], ['#00A6A6', 'https://instagram.com/costaazul'], ['#E76F51', 'https://instagram.com/sierraverde']];
+    db.prepare('SELECT id FROM cooperatives ORDER BY id').all().forEach((c, i) => { const [col, ig] = brand[i % brand.length]; db.prepare('UPDATE cooperatives SET secondary_color=?, instagram=?, support_phone=? WHERE id=?').run(col, ig, '0991234567', c.id); });
+    // 4. Cliente de tercera edad para mostrar el descuento calculado (HU-41)
+    if (!one("SELECT 1 FROM users WHERE email='abuela@rutaec.test'")) db.prepare("INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role) VALUES('abuela@rutaec.test',?,?,?,?,?,'CLIENT')").run(makeCedula('170555555'), 'Rosa Elvira', 'Guamán Tixe', '0987654321', hash);
+    return { bus, moved };
+  })();
+  console.log(`Escenario de defensa: bus 50 con baño (${out.moved} viajes asignados), parada X-J-V, colores secundarios y cliente abuela@rutaec.test.`);
+  return out;
 }
 
 module.exports = { run, defensa, PASS };
