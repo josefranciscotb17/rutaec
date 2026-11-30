@@ -15,6 +15,14 @@ const read = requireRole('COOP_ADMIN');
 const write = requireRole('COOP_ADMIN');
 const asJson = (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? []));
 const fkGuard = (fn) => (req, res, next) => { try { fn(req, res, next); } catch (e) { if (constraintKind(e) === 'FOREIGNKEY') e = httpError(409, 'No se puede eliminar: tiene registros asociados. Desactívalo en su lugar.'); next(e); } };
+/** HU-51: el chofer y el acompañante deben ser personal Bus activo de la misma cooperativa, y distintos entre sí */
+function crewCheck(cid, driverId, assistantId) {
+  for (const [id, who] of [[driverId, 'El chofer'], [assistantId, 'El acompañante']]) {
+    if (!id) continue;
+    if (!db.prepare("SELECT 1 FROM users WHERE id=? AND coop_id=? AND role='BUS' AND active=1").get(+id, cid)) throw httpError(400, `${who} debe ser personal Bus activo de tu cooperativa`);
+  }
+  if (driverId && assistantId && +driverId === +assistantId) throw httpError(400, 'El chofer y el acompañante deben ser personas distintas');
+}
 function own(table, id, cid) { const r = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(+id); if (!r || r.coop_id !== cid) throw httpError(404, 'Registro no encontrado'); return r; }
 
 /** CRUD genérico con alcance por cooperativa */
@@ -315,8 +323,12 @@ const saveFreq = tx((cid, id, b) => {
   if (id) db.prepare('UPDATE frequencies SET group_id=?,origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
   else id = db.prepare('INSERT INTO frequencies(group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
   const hasTickets = db.prepare('SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? LIMIT 1').get(id);
-  const oldN = db.prepare('SELECT COUNT(*) c FROM frequency_stops WHERE frequency_id=?').get(id).c;
+  const oldStops = db.prepare('SELECT ord, terminal_id, minutes, days FROM frequency_stops WHERE frequency_id=? ORDER BY ord').all(id), oldN = oldStops.length;
   if (hasTickets && oldN !== stops.length) throw httpError(409, 'La frecuencia ya tiene boletos: no se puede cambiar el número de paradas');
+  // HU-51: con boletos vigentes en viajes futuros, las paradas (ciudad, minutos y días) no cambian: los boletos vendidos quedarían con otra ruta u otra hora
+  const future = db.prepare("SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? AND tr.date >= ? AND t.status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(id, today());
+  if (future && oldN === stops.length && oldStops.some((o, i) => o.terminal_id !== +stops[i].terminal_id || o.minutes !== +stops[i].minutes || (o.days || '1111111') !== (stops[i].days || '1111111')))
+    throw httpError(409, 'Hay boletos vendidos para viajes futuros de esta frecuencia: no se pueden cambiar las paradas, sus horas ni sus días. Crea una frecuencia nueva o espera a que pasen esos viajes.', 'FREQ_HAS_TICKETS');
   db.prepare('DELETE FROM frequency_stops WHERE frequency_id=?').run(id);
   for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km, s.days);
   let fares = b.fares;
@@ -398,7 +410,7 @@ router.post('/coop/route-sheets', write, (req, res) => {
   const id = tx(() => {
     const sid = db.prepare("INSERT INTO route_sheets(coop_id,group_id,start_date,end_date,mode,status,created_by,created_at) VALUES(?,?,?,?,?,'BORRADOR',?,?)").run(cid, b.group_id, b.start_date, b.end_date, b.mode || 'AUTO', req.user.id, nowLocal()).lastInsertRowid;
     for (const e of b.entries) {
-      own('buses', e.bus_id, cid);
+      own('buses', e.bus_id, cid); crewCheck(cid, e.driver_id, e.assistant_id);
       db.prepare('INSERT INTO route_sheet_entries(sheet_id,date,slot,frequency_id,bus_id,driver_id,assistant_id) VALUES(?,?,?,?,?,?,?)').run(sid, e.date, e.slot, e.frequency_id || null, e.bus_id, e.driver_id || null, e.assistant_id || null);
     }
     return sid;
@@ -417,7 +429,7 @@ router.get('/coop/route-sheets/:id', read, (req, res) => res.json(sheetDetail(ow
 router.put('/coop/route-sheets/:id/entries/:eid', write, (req, res) => {
   const cid = coopId(req), s = own('route_sheets', req.params.id, cid), e = db.prepare('SELECT * FROM route_sheet_entries WHERE id=? AND sheet_id=?').get(+req.params.eid, s.id);
   if (!e) throw httpError(404, 'Asignación no encontrada');
-  const b = { ...e, ...req.body }; own('buses', b.bus_id, cid);
+  const b = { ...e, ...req.body }; own('buses', b.bus_id, cid); crewCheck(cid, b.driver_id, b.assistant_id);
   db.prepare('UPDATE route_sheet_entries SET bus_id=?, driver_id=?, assistant_id=?, frequency_id=? WHERE id=?').run(b.bus_id, b.driver_id || null, b.assistant_id || null, b.frequency_id || null, e.id);
   res.json({ ok: true });
 });
@@ -471,6 +483,7 @@ router.get('/coop/trips', read, (req, res) => {
 router.post('/coop/trips', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}, f = own('frequencies', b.frequency_id, cid); own('buses', b.bus_id, cid);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) throw httpError(400, 'Fecha inválida');
+  crewCheck(cid, b.driver_id, b.assistant_id);
   const id = db.prepare('INSERT INTO trips(frequency_id,bus_id,date,depart_at,driver_id,assistant_id,platform) VALUES(?,?,?,?,?,?,?)').run(f.id, b.bus_id, b.date, `${b.date} ${f.depart_time}:00`, b.driver_id || null, b.assistant_id || null, b.platform || null).lastInsertRowid;
   audit(req, 'create', 'trips', id); res.status(201).json({ id });
 });
@@ -482,6 +495,7 @@ router.put('/coop/trips/:id', write, (req, res) => {
     own('buses', b.bus_id, cid);
     if (db.prepare("SELECT 1 FROM tickets WHERE trip_id=? AND status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(t.id)) throw httpError(409, 'Ya hay boletos vendidos: no se puede cambiar el bus');
   }
+  crewCheck(cid, b.driver_id, b.assistant_id);
   db.prepare('UPDATE trips SET bus_id=?, driver_id=?, assistant_id=?, platform=? WHERE id=?').run(b.bus_id, b.driver_id || null, b.assistant_id || null, b.platform || null, t.id);
   audit(req, 'update', 'trips', t.id, t, req.body); res.json({ ok: true });
 });

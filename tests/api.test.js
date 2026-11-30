@@ -126,7 +126,7 @@ test('cooperativa: crear frecuencia con tarifas, hoja de ruta con rotación y pu
   assert.equal(pv.status, 200); assert.ok(pv.data.warnings.length >= 1, 'hay 6 frecuencias para 5 buses');
   const per = new Set(); pv.data.entries.filter(e => e.date === start).forEach(e => { assert.ok(!per.has(e.bus_id), 'un bus no repite posición el mismo día'); per.add(e.bus_id); });
   const sv = await api('POST', '/api/coop/route-sheets', { token: g, body: { group_id: group.id, start_date: start, end_date: end, entries: pv.data.entries } });
-  assert.equal(sv.status, 201);
+  assert.equal(sv.status, 201, JSON.stringify(sv.data));
   const pub = await api('POST', `/api/coop/route-sheets/${sv.data.id}/publish`, { token: g, body: { force: true } });
   assert.equal(pub.status, 200, JSON.stringify(pub.data)); assert.ok(pub.data.created > 0);
 });
@@ -466,4 +466,17 @@ test('escaneo sin conexión: el más antiguo gana la hora de abordaje (HU-51)', 
   const b = await api('POST', '/api/driver/scans/batch', { token: tok, body: { scans: [{ tripId: row.trip, code: row.code, scannedAt: antes, local_id: 'x1' }] } });
   assert.equal(b.data.results[0].result, 'VALIDO');
   assert.equal(db.prepare('SELECT boarded_at FROM tickets WHERE public_id=?').get(row.code.slice(0, 26)).boarded_at, antes);
+});
+
+test('viajes: el chofer es de la cooperativa y distinto del acompañante; frecuencias con boletos no cambian sus paradas (HU-51)', async () => {
+  const g = await login('gerente.andina@rutaec.test');
+  const trip = db.prepare("SELECT t.id FROM trips t JOIN frequencies f ON f.id=t.frequency_id JOIN cooperatives c ON c.id=f.coop_id WHERE c.short_name='Andina Express' AND t.date > ? LIMIT 1").get(util.today());
+  const ajeno = db.prepare("SELECT u.id FROM users u JOIN cooperatives c ON c.id=u.coop_id WHERE u.role='BUS' AND c.short_name='Costa Azul' LIMIT 1").get();
+  const propio = db.prepare("SELECT u.id FROM users u JOIN cooperatives c ON c.id=u.coop_id WHERE u.role='BUS' AND c.short_name='Andina Express' LIMIT 1").get();
+  assert.equal((await api('PUT', `/api/coop/trips/${trip.id}`, { token: g, body: { driver_id: ajeno.id } })).status, 400);
+  assert.equal((await api('PUT', `/api/coop/trips/${trip.id}`, { token: g, body: { driver_id: propio.id, assistant_id: propio.id } })).status, 400);
+  const f = (await api('GET', '/api/coop/frequencies', { token: g })).data.find((x) => x.stops && x.stops.length > 2);
+  const stops = f.stops.map((s) => ({ ...s })); stops[1].minutes += 10;
+  const r = await api('PUT', `/api/coop/frequencies/${f.id}`, { token: g, body: { ...f, stops } });
+  assert.equal(r.status, 409); assert.equal(r.data.code, 'FREQ_HAS_TICKETS');
 });
