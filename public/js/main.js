@@ -22,7 +22,8 @@ async function renderShell(path = '/') {
     shellKey = key;
     const cfg = App.cfg, groups = navGroups(u), isStaff = u && STAFF.includes(u.role);
     const logo = cfg.logo ? `<img src="${esc(cfg.logo)}" alt="">` : `<span class="dot">R</span>`;
-    const side = isStaff ? `<aside class="side" id="side">${groups.map(([t, items]) => `${t ? `<h4>${esc(t)}</h4>` : ''}${items.map(([p, l, i]) => `<a href="#${p}" data-path="${p}">${i} ${esc(l)}</a>`).join('')}`).join('')}</aside>` : '';
+    const coop = u && u.coop ? `<div class="sidecoop">${u.coop.logo ? `<img src="${esc(u.coop.logo)}" alt="Logo de ${esc(u.coop.short_name || u.coop.name)}">` : `<span style="background:${esc(u.coop.color || '#134074')}">${esc((u.coop.short_name || u.coop.name || '?').slice(0, 1))}</span>`}<b>${esc(u.coop.short_name || u.coop.name)}</b></div>` : '';
+    const side = isStaff ? `<aside class="side" id="side">${coop}${groups.map(([t, items]) => `${t ? `<h4>${esc(t)}</h4>` : ''}${items.map(([p, l, i]) => `<a href="#${p}" data-path="${p}">${i} ${esc(l)}</a>`).join('')}`).join('')}</aside>` : '';
     const topnav = !isStaff ? `<nav>${NAV.CLIENT.map(([p, l]) => `<a href="#${p}" data-path="${p}">${esc(l)}</a>`).join('')}</nav>` : '';
     const tabbar = !isStaff ? `<div class="tabbar">${[['/', 'Buscar', '🔎'], ['/tickets', 'Boletos', '🎫'], ['/orders', 'Compras', '🧾'], [u ? '/profile' : '/login', u ? 'Perfil' : 'Entrar', '👤']].map(([p, l, i]) => `<a href="#${p}" data-path="${p}"><b>${i}</b>${l}</a>`).join('')}</div>` : '';
     const foot = !isStaff ? `<footer class="foot"><div class="cols"><div><b>${esc(cfg.site_name)}</b><br>${esc(cfg.tagline)}<br><span class="small">© ${new Date().getFullYear()} · Ecuador</span></div>

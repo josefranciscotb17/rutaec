@@ -44,7 +44,7 @@ router.post('/login', limiter, (req, res) => {
 
 router.get('/me', requireAuth, (req, res) => {
   const u = publicUser(req.user);
-  if (u.coop_id) u.coop = db.prepare('SELECT id,name,short_name,color FROM cooperatives WHERE id=?').get(u.coop_id);
+  if (u.coop_id) u.coop = db.prepare('SELECT id,name,short_name,color,logo FROM cooperatives WHERE id=?').get(u.coop_id);
   if (u.office_id) u.office = db.prepare('SELECT * FROM offices WHERE id=?').get(u.office_id);
   u.unread = db.prepare('SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0').get(u.id).c;
   res.json(u);
