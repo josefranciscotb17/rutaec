@@ -240,6 +240,8 @@ router.post('/office/payments/:id/approve', ...office, (req, res) => {
   if (!p || !inScope(req.user, p.coop_id)) throw httpError(404, 'Pago no encontrado');
   if (p.status !== 'EN_REVISION') throw httpError(409, 'El pago no está en revisión');
   if (p.amount_cents < p.total_cents) throw httpError(400, `El monto pagado (${money(p.amount_cents)}) es menor al total (${money(p.total_cents)}). Rechaza indicando la diferencia.`);
+  const first = db.prepare('SELECT o.trip_id, MIN(t.from_ord) a FROM orders o JOIN tickets t ON t.order_id=o.id WHERE o.id=?').get(p.order_id), trip = core.getTrip(first.trip_id);
+  if (core.departed(trip, first.a)) throw httpError(409, 'El bus ya salió: no se puede aprobar este pago. Recházalo para que el cliente solicite la devolución.', 'DEPARTED');
   tx(() => {
     db.prepare("UPDATE payments SET status='APROBADO', reviewed_by=?, reviewed_at=? WHERE id=?").run(req.user.id, nowLocal(), p.id);
     db.prepare('UPDATE orders SET seller_id=COALESCE(seller_id,?), office_id=COALESCE(office_id,?) WHERE id=?').run(req.user.id, req.user.office_id, p.order_id);
@@ -256,11 +258,15 @@ router.post('/office/payments/:id/reject', ...office, (req, res) => {
   if (!p || !inScope(req.user, p.coop_id)) throw httpError(404, 'Pago no encontrado');
   if (p.status !== 'EN_REVISION') throw httpError(409, 'El pago no está en revisión');
   const grace = S.get('review_grace_minutes');
+  const first = db.prepare('SELECT o.trip_id, MIN(t.from_ord) a FROM orders o JOIN tickets t ON t.order_id=o.id WHERE o.id=?').get(p.order_id), gone = core.departed(core.getTrip(first.trip_id), first.a);
   tx(() => {
     db.prepare("UPDATE payments SET status='RECHAZADO', reject_reason=?, reviewed_by=?, reviewed_at=? WHERE id=?").run(reason, req.user.id, nowLocal(), p.id);
-    db.prepare("UPDATE orders SET status='RESERVADO', expires_at=? WHERE id=?").run(addMinutes(nowLocal(), grace), p.order_id);
+    if (gone) { // HU-51: si el bus ya salió, la reserva no se reabre
+      db.prepare("UPDATE orders SET status='EXPIRADO', expires_at=NULL WHERE id=?").run(p.order_id);
+      db.prepare("UPDATE tickets SET status='EXPIRADO' WHERE order_id=? AND status='RESERVADO'").run(p.order_id);
+    } else db.prepare("UPDATE orders SET status='RESERVADO', expires_at=? WHERE id=?").run(addMinutes(nowLocal(), grace), p.order_id);
   })();
-  if (p.buyer_id) notify(p.buyer_id, 'Pago rechazado', `Orden ${p.code}: ${reason}. Tienes ${grace} minutos para corregir y volver a enviar el comprobante.`, '#/orders');
+  if (p.buyer_id) notify(p.buyer_id, 'Pago rechazado', gone ? `Orden ${p.code}: ${reason}. El bus ya salió; solicita la devolución a la cooperativa.` : `Orden ${p.code}: ${reason}. Tienes ${grace} minutos para corregir y volver a enviar el comprobante.`, '#/orders');
   audit(req, 'PAYMENT_REJECT', 'payment', p.id, null, { reason });
   res.json({ ok: true });
 });
@@ -296,14 +302,21 @@ router.post('/office/tickets/:id/void', ...office, (req, res) => {
   if (req.user.role === 'OFFICE' && !req.user.perm_void) throw httpError(403, 'No tienes permiso para anular boletos');
   const t = ticketAccess(req, req.params.id);
   if (!['VALIDO', 'RESERVADO'].includes(t.status)) throw httpError(409, 'Solo se pueden anular boletos vigentes y no abordados');
+  if (core.departed(t.trip, t.from_ord)) throw httpError(409, 'El bus ya salió de la parada del pasajero: el boleto ya no se puede anular', 'DEPARTED'); // HU-51
+  // HU-51: si el boleto se pagó en efectivo, la devolución sale de la caja de quien anula (así el cierre cuadra)
+  const cashPaid = t.status === 'VALIDO' && t.method === 'EFECTIVO';
+  const sess = cashPaid ? openSession(req.user) : null;
+  if (cashPaid && !sess) throw httpError(409, 'Abre tu caja para devolver el efectivo de este boleto', 'CASH_CLOSED');
+  const refund = cashPaid ? Math.min(t.total_cents, Math.max(0, Math.round(req.body && req.body.refund_cents != null ? +req.body.refund_cents : t.total_cents))) : 0;
   tx(() => {
-    db.prepare("UPDATE tickets SET status='ANULADO', void_reason=?, voided_by=? WHERE id=?").run(reason, req.user.id, t.id);
+    db.prepare("UPDATE tickets SET status='ANULADO', void_reason=?, voided_by=?, voided_at=? WHERE id=?").run(reason, req.user.id, nowLocal(), t.id);
+    if (cashPaid) db.prepare('INSERT INTO cash_refunds(cash_session_id,ticket_id,amount_cents,user_id,created_at) VALUES(?,?,?,?,?)').run(sess.id, t.id, refund, req.user.id, nowLocal());
     const left = db.prepare("SELECT COUNT(*) n FROM tickets WHERE order_id=? AND status IN ('VALIDO','RESERVADO','ABORDADO')").get(t.order_id).n;
     if (!left) db.prepare("UPDATE orders SET status='CANCELADO' WHERE id=?").run(t.order_id);
   })();
   if (t.buyer_id) notify(t.buyer_id, 'Boleto anulado', `El boleto ${t.number} fue anulado: ${reason}`, '#/tickets');
-  audit(req, 'TICKET_VOID', 'ticket', t.id, { status: t.status }, { reason });
-  res.json({ ok: true });
+  audit(req, 'TICKET_VOID', 'ticket', t.id, { status: t.status }, { reason, refund_cents: refund });
+  res.json({ ok: true, refund_cents: refund });
 });
 /** Autocompleta pasajero por cédula. Nunca devuelve la fecha de nacimiento ni el carné completo (LOPDP, HU-45). */
 router.get('/office/passenger', ...office, (req, res) => {
@@ -324,7 +337,8 @@ function cashTotals(sid, opening) {
   const rows = db.prepare(`SELECT p.method, SUM(p.amount_cents) amt, COUNT(*) n FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.cash_session_id=? AND p.status='APROBADO' GROUP BY p.method`).all(sid);
   const voids = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(t.total_cents),0) amt FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.cash_session_id=? AND t.status='ANULADO'`).get(sid);
   const cash = (rows.find(r => r.method === 'EFECTIVO') || { amt: 0 }).amt;
-  return { by_method: rows, voids, cash_cents: cash, expected_cents: opening + cash };
+  const refunds = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(amount_cents),0) amt FROM cash_refunds WHERE cash_session_id=?').get(sid); // HU-51
+  return { by_method: rows, voids, refunds, cash_cents: cash, expected_cents: opening + cash - refunds.amt };
 }
 router.get('/office/cash/current', ...office, (req, res) => {
   const s = openSession(req.user); if (!s) return res.json(null);

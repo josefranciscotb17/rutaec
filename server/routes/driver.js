@@ -81,6 +81,10 @@ function processScan(user, { code, tripId, offline, scannedAt, device }) {
   if (t.trip_id !== trip.id) { log('OTRO_VIAJE', t); return { result: 'OTRO_VIAJE', message: `Boleto de otro viaje: ${f.from.city} - ${f.to.city} el ${f.depart_at_stop.slice(0, 16)}`, ticket: info }; }
   if (t.status === 'ANULADO') { log('ANULADO', t); return { result: 'ANULADO', message: 'Boleto anulado', ticket: info }; }
   if (['RESERVADO', 'EXPIRADO'].includes(t.status)) { log('NO_PAGADO', t); return { result: 'NO_PAGADO', message: 'Boleto sin pago confirmado', ticket: info }; }
+  if (['ABORDADO', 'BAJO'].includes(t.status) && offline && t.boarded_at && now < t.boarded_at) { // HU-51: el escaneo más antiguo gana de verdad
+    db.prepare('UPDATE tickets SET boarded_at=?, boarded_by=? WHERE id=?').run(now, user.id, t.id); log('VALIDO', t);
+    return { result: 'VALIDO', message: 'Boleto válido (hora de abordaje corregida con el escaneo sin conexión)', ticket: info, review_doc: t.category !== 'ADULTO', counts: counts(trip.id) };
+  }
   if (['ABORDADO', 'BAJO'].includes(t.status)) { log('YA_USADO', t); return { result: 'YA_USADO', message: 'Ya fue escaneado a las ' + (t.boarded_at || '').slice(11, 16), boarded_at: t.boarded_at, ticket: info }; }
   db.prepare("UPDATE tickets SET status='ABORDADO', boarded_at=?, boarded_by=? WHERE id=?").run(now, user.id, t.id);
   if (trip.status === 'PROGRAMADO') db.prepare("UPDATE trips SET status='ABORDANDO' WHERE id=?").run(trip.id);

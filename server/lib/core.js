@@ -17,8 +17,19 @@ function expireOrders() {
     db.prepare("UPDATE payments SET status='RECHAZADO', reject_reason='Reserva expirada' WHERE order_id=? AND status IN ('PENDIENTE')").run(o.id);
     if (o.buyer_id) notify(o.buyer_id, 'Reserva expirada', `Tu reserva ${o.code} expiró y los asientos fueron liberados. Puedes intentar nuevamente.`, '#/orders');
   }
-  return rows.length;
+  // HU-51: un comprobante que nadie validó antes de la salida no puede retener los asientos para siempre
+  const review = db.prepare("SELECT o.id, o.buyer_id, o.code, o.trip_id, MIN(t.from_ord) a FROM orders o JOIN tickets t ON t.order_id=o.id JOIN trips tr ON tr.id=o.trip_id WHERE o.status='EN_REVISION' AND tr.date <= ? GROUP BY o.id").all(now.slice(0, 10));
+  for (const o of review) {
+    const trip = getTrip(o.trip_id); if (!trip || !stopAt(trip, o.a) || departAtStop(trip, o.a) > now) continue;
+    db.prepare("UPDATE orders SET status='EXPIRADO' WHERE id=?").run(o.id);
+    db.prepare("UPDATE tickets SET status='EXPIRADO' WHERE order_id=? AND status='RESERVADO'").run(o.id);
+    db.prepare("UPDATE payments SET status='RECHAZADO', reject_reason='El bus salió antes de validar el pago: solicita la devolución a la cooperativa' WHERE order_id=? AND status='EN_REVISION'").run(o.id);
+    if (o.buyer_id) notify(o.buyer_id, 'Pago sin validar a tiempo', `El bus de la orden ${o.code} salió antes de que se validara tu comprobante. Solicita la devolución a la cooperativa.`, '#/orders');
+  }
+  return rows.length + review.length;
 }
+/** HU-51: ¿ya salió el bus de la parada del pasajero? */
+function departed(trip, ord, now = nowLocal()) { return ['EN_RUTA', 'FINALIZADO', 'CANCELADO'].includes(trip.status) || departAtStop(trip, ord) <= now; }
 
 function getTrip(id) {
   const t = db.prepare(`SELECT t.*, f.coop_id, f.depart_time, f.duration_min, f.kind, f.origin_terminal_id, f.dest_terminal_id, f.id AS freq_id,
@@ -218,4 +229,4 @@ function ordersWithTickets(where, params) {
   }
   return orders;
 }
-module.exports = { resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, currentStop, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
+module.exports = { departed, resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, currentStop, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };

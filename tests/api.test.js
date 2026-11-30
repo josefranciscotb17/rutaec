@@ -426,3 +426,44 @@ test('cualquier origen y destino tiene al menos un viaje mañana (HU-51)', async
   }
   assert.deepEqual(sin, [], 'parejas sin viaje');
 });
+
+test('anular: solo antes de la salida y la devolución en efectivo sale de la caja (HU-51)', async () => {
+  db.prepare("INSERT INTO users(email,nombres,apellidos,password_hash,role,perm_void) VALUES('caja.devol@rutaec.test','Caja','Devol',?,'OFFICE',1)").run(require('bcryptjs').hashSync('Demo1234!', 4));
+  const off = await login('caja.devol@rutaec.test');
+  assert.equal((await api('POST', '/api/office/cash/open', { token: off, body: { opening_cents: 0 } })).status, 201);
+  const t = (await api('GET', `/api/office/trips?date=${util.addDays(util.today(), 4)}`, { token: off })).data[0];
+  const seat = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.find((s) => s.status === 'libre');
+  const sale = await api('POST', '/api/office/sale', { token: off, body: { tripId: t.id, from: 0, to: t.stops.length - 1, method: 'EFECTIVO', passengers: [{ seatId: seat.id, cedula: util.makeCedula('172020202'), nombres: 'Devo', apellidos: 'Lución' }] } });
+  assert.equal(sale.status, 201, JSON.stringify(sale.data));
+  const v = await api('POST', `/api/office/tickets/${sale.data.tickets[0].id}/void`, { token: off, body: { reason: 'Desistió' } });
+  assert.equal(v.status, 200); assert.equal(v.data.refund_cents, sale.data.total_cents);
+  const cur = (await api('GET', '/api/office/cash/current', { token: off })).data;
+  assert.equal(cur.totals.expected_cents, 0, 'lo cobrado y lo devuelto se compensan');
+  const viejo = db.prepare("SELECT t.id FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.date < ? AND t.status='VALIDO' LIMIT 1").get(util.today());
+  const tarde = await api('POST', `/api/office/tickets/${viejo.id}/void`, { token: off, body: { reason: 'Tarde' } });
+  assert.equal(tarde.status, 409); assert.equal(tarde.data.code, 'DEPARTED');
+});
+
+test('un comprobante sin validar antes de la salida no retiene asientos ni se aprueba (HU-51)', async () => {
+  const core = require('../server/lib/core');
+  const tk = db.prepare("SELECT t.id, t.order_id FROM tickets t JOIN trips tr ON tr.id=t.trip_id JOIN orders o ON o.id=t.order_id WHERE tr.date < ? AND o.status='PAGADO' AND o.channel='WEB' LIMIT 1").get(util.today());
+  db.prepare("UPDATE orders SET status='EN_REVISION' WHERE id=?").run(tk.order_id);
+  db.prepare("UPDATE tickets SET status='RESERVADO' WHERE order_id=?").run(tk.order_id);
+  const pid = db.prepare("INSERT INTO payments(order_id,method,amount_cents,status,created_at) VALUES(?, 'TRANSFERENCIA', 999999, 'EN_REVISION', ?)").run(tk.order_id, util.nowLocal()).lastInsertRowid;
+  const off = await login('oficina.andina@rutaec.test');
+  const ap = await api('POST', `/api/office/payments/${pid}/approve`, { token: off });
+  assert.equal(ap.status, 409); assert.equal(ap.data.code, 'DEPARTED');
+  core.expireOrders();
+  assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(tk.order_id).status, 'EXPIRADO');
+  assert.equal(db.prepare('SELECT status FROM payments WHERE id=?').get(pid).status, 'RECHAZADO');
+});
+
+test('escaneo sin conexión: el más antiguo gana la hora de abordaje (HU-51)', async () => {
+  const row = db.prepare("SELECT t.id trip, u.email, k.public_id || k.qr_tag code FROM trips t JOIN users u ON u.id=t.driver_id JOIN tickets k ON k.trip_id=t.id WHERE t.date=? AND t.status='PROGRAMADO' AND k.status='VALIDO' ORDER BY t.id DESC LIMIT 1").get(util.addDays(util.today(), 0));
+  const tok = await login(row.email);
+  assert.equal((await api('POST', '/api/driver/scan', { token: tok, body: { tripId: row.trip, code: row.code } })).data.result, 'VALIDO');
+  const antes = util.addMinutes(util.nowLocal(), -10);
+  const b = await api('POST', '/api/driver/scans/batch', { token: tok, body: { scans: [{ tripId: row.trip, code: row.code, scannedAt: antes, local_id: 'x1' }] } });
+  assert.equal(b.data.results[0].result, 'VALIDO');
+  assert.equal(db.prepare('SELECT boarded_at FROM tickets WHERE public_id=?').get(row.code.slice(0, 26)).boarded_at, antes);
+});
