@@ -13,6 +13,7 @@
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
     "db:reset": "node server/seed.js --reset",
+    "db:defensa": "node server/seed.js --reset --escenario defensa",
     "db:migrate": "node -e \"require('./server/db')\"",
     "db:backup": "node scripts/db-backup.js",
     "db:restore": "node scripts/db-restore.js",
