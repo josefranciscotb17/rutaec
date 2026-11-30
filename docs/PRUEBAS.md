@@ -9,6 +9,7 @@
 
 | `tests/migrate.test.js` | Ejecutor de migraciones: todas aplicadas y ninguna pendiente (HU-33) |
 | `tests/authz.test.js` | **Matriz de autorización** (HU-44): las 143 rutas × 5 roles + anónimo contra `tests/authz-matrix.json` |
+| `tests/seed.test.js` | Escenario de datos de la defensa (HU-46): bus con baño, parada por día, colores y cliente de tercera edad |
 
 Las pruebas usan una base temporal y no tocan `data/`.
 
