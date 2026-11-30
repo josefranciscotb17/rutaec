@@ -8,19 +8,26 @@ Este repositorio implementa el **Documento de Diseño v1** (`docs/RutaEC_Documen
 
 ---
 
-## 📌 Estado del proyecto (v0.5.3)
+## 📌 Estado del proyecto (v0.6.0)
 
 | Módulo | Estado |
 |---|---|
 | Repositorio, licencia, documentación y plantillas | ✅ Completo |
-| Base de datos y autenticación con 7 roles | ✅ Completo |
+| Base de datos con migraciones versionadas y autenticación con los 5 roles oficiales | ✅ Completo |
+| Ventanilla global: el oficinista vende y valida pagos de todas las cooperativas | ✅ Completo |
+| Asientos con baño, preferenciales y VIP; fotos del bus; logo y colores de la cooperativa | ✅ Completo |
+| Frecuencias por grupo con resolución ANT y paradas por día; rutas destacadas con compra de espacios | ✅ Completo |
+| Validaciones de datos en el servidor y en los formularios | ✅ Completo |
+| Despliegue con Docker en el computador o en la nube (`docs/DESPLIEGUE.md`) | ✅ Completo |
+| Descuentos de ley calculados por el servidor | ✅ Completo |
 | CRUD de cooperativa: buses, asientos, frecuencias, hojas de ruta, viajes | ✅ Completo |
 | Búsqueda de viajes, mapa de asientos y compra con comprobante | ✅ Completo |
 | Boletos con QR, PDF e historial de compras | ✅ Completo |
 | Ventanilla del oficinista, validación de pagos y caja | ✅ Completo |
 | Aplicación del chofer con escáner QR y modo sin conexión | ✅ Completo |
 | Administración global, auditoría y pruebas de la API | ✅ Completo |
-| Control de cambios con Jira | 🔜 Segunda etapa |
+| Control de cambios ITIL con issues de GitHub, comité y Gitflow (`GOVERNANCE.md`) | ✅ Segunda etapa |
+| Pago con tarjeta, temporadas, calificaciones e impresión térmica | ❌ Retirados (fuera del enunciado) |
 
 ## Inicio rápido (2 minutos)
 
