@@ -148,12 +148,13 @@ let FQ = null;
 route('/coop/featured', async () => {
   const [st, list] = await Promise.all([api('/coop/featured-routes'), api('/coop/frequencies')]);
   const on = new Set(st.items), full = st.used >= st.limit;
-  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. El cupo lo fija el Administrador de la plataforma.</p>
-    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} usadas</b>${full ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
-    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa aún no tiene cupo de rutas destacadas. Solicítalo al Administrador.</div>` : ''}
-    ${list.filter((f) => f.active).map((f) => html`<label class="row" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer"><input type="checkbox" style="width:auto" data-change="featToggle" data-id="${f.id}" ${on.has(f.id) ? raw('checked') : ''} ${!on.has(f.id) && full || !canWrite() ? raw('disabled') : ''}><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></label>`)}</div>`);
+  const vig = (st.purchases || []).filter((p) => p.state === 'VIGENTE'), hasta = vig.length ? vig.map((p) => p.ends_on).sort()[0] : null;
+  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. Los espacios se compran al Administrador de la plataforma; marca con la estrella las rutas que quieres destacar.</p>
+    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} espacios usados</b>${full && st.limit ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
+    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa no tiene espacios vigentes. Cómpralos al Administrador de la plataforma.</div>` : html`<p class="small muted">Espacios vigentes: ${vig.map((p) => `${p.slots} hasta el ${fdate(p.ends_on)}`).join(' · ')}${hasta ? '. Al vencer, se quitan las rutas que excedan el cupo.' : ''}</p>`}
+    ${list.filter((f) => f.active).map((f) => { const is = on.has(f.id), off = (!is && full) || !canWrite(); return html`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><button class="btn ghost sm" style="font-size:1.35rem;line-height:1;padding:2px 8px;color:${is ? '#E0A800' : 'var(--muted)'}" data-act="featToggle" data-id="${f.id}" data-on="${is ? 1 : 0}" ${off ? raw('disabled') : ''} aria-pressed="${is ? 'true' : 'false'}" title="${is ? 'Quitar de destacadas' : off && canWrite() ? 'Sin espacios libres' : 'Destacar esta ruta'}">${is ? '★' : '☆'}</button><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></div>`; })}</div>`);
 }, CO);
-App.A.featToggle = async (el) => { try { await api(el.checked ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: el.checked ? 'POST' : 'DELETE', body: el.checked ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
+App.A.featToggle = async (el) => { const add = el.dataset.on !== '1'; try { await api(add ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: add ? 'POST' : 'DELETE', body: add ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
 route('/coop/frequencies', async () => {
   const [list, terms, groups] = await Promise.all([api('/coop/frequencies'), api('/coop/terminals'), api('/coop/bus-groups')]);
   FQ = { list, terms, groups };

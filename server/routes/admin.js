@@ -4,9 +4,10 @@ const bcrypt = require('bcryptjs');
 const { db } = require('../db');
 const S = require('../lib/settings');
 const { requireRole } = require('../lib/auth');
-const { audit } = require('../lib/notify');
+const { audit, notifyRole } = require('../lib/notify');
+const { refreshFeatured, purchases } = require('../lib/featured');
 const { imageUpload, saveImage } = require('../lib/upload');
-const { httpError, validEmail, validRuc, validCedula, randCode, today, addDays, phoneOpt, nameReq, opt, validUrl, MSG } = require('../lib/util');
+const { httpError, validEmail, validRuc, validCedula, randCode, today, addDays, nowLocal, phoneOpt, nameReq, opt, validUrl, MSG } = require('../lib/util');
 
 const sa = requireRole('SUPERADMIN');
 const need = (v, m) => { if (v === undefined || v === null || String(v).trim() === '') throw httpError(400, m); };
@@ -34,7 +35,7 @@ router.put('/admin/settings', sa, (req, res) => {
 router.post('/admin/logo', sa, imageUpload, (req, res) => { const u = saveImage(req.file); S.set('logo', u); audit(req, 'update', 'settings', 'logo'); res.json({ logo: u }); });
 
 /* ---- Cooperativas ---- */
-router.get('/admin/cooperatives', sa, (req, res) => res.json(db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM buses WHERE coop_id=c.id) buses, (SELECT COUNT(*) FROM users WHERE coop_id=c.id) users, (SELECT COUNT(*) FROM featured_routes WHERE coop_id=c.id) featured_used FROM cooperatives c ORDER BY c.name`).all()));
+router.get('/admin/cooperatives', sa, (req, res) => { refreshFeatured(); res.json(db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM buses WHERE coop_id=c.id) buses, (SELECT COUNT(*) FROM users WHERE coop_id=c.id) users, (SELECT COUNT(*) FROM featured_routes WHERE coop_id=c.id) featured_used FROM cooperatives c ORDER BY c.name`).all()); });
 router.post('/admin/cooperatives', sa, (req, res) => {
   const b = req.body || {}; need(b.name, 'Indica el nombre'); need(b.ruc, 'Indica el RUC de la cooperativa');
   b.phone = phoneOpt(b.phone, 'El teléfono de la cooperativa'); if (b.email && !validEmail(b.email)) throw httpError(400, `El correo ${MSG.email}`); // HU-51
@@ -56,15 +57,29 @@ router.post('/admin/cooperatives', sa, (req, res) => {
   audit(req, 'create', 'cooperatives', id, null, { name: b.name });
   res.status(201).json({ id, admin_temp_password: pass });
 });
-/* Rutas destacadas (HU-40): el Administrador fija el cupo; la cooperativa elige cuáles destacar */
-router.put('/admin/cooperatives/:id/featured-limit', sa, (req, res) => {
+/* Rutas destacadas (HU-40, HU-51): la cooperativa compra espacios al Administrador; el cupo sale de las compras vigentes */
+router.get('/admin/cooperatives/:id/featured-purchases', sa, (req, res) => {
+  const c = db.prepare('SELECT id FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'Cooperativa no encontrada');
+  refreshFeatured(c.id); res.json(purchases(c.id));
+});
+router.post('/admin/cooperatives/:id/featured-purchases', sa, (req, res) => {
   const c = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'Cooperativa no encontrada');
-  const n = Math.round(+(req.body && req.body.featured_limit)); if (!(n >= 0 && n <= 20)) throw httpError(400, 'El cupo debe estar entre 0 y 20');
-  const used = db.prepare('SELECT COUNT(*) n FROM featured_routes WHERE coop_id=?').get(c.id).n;
-  if (n < used) throw httpError(409, `La cooperativa tiene ${used} rutas destacadas; pide que retire algunas antes de bajar el cupo`);
-  db.prepare('UPDATE cooperatives SET featured_limit=? WHERE id=?').run(n, c.id);
-  audit(req, 'update', 'cooperatives', c.id, { featured_limit: c.featured_limit }, { featured_limit: n });
-  res.json({ featured_limit: n, used });
+  const b = req.body || {}, slots = Math.round(+b.slots), cents = Math.round(+b.amount_cents), D = /^\d{4}-\d{2}-\d{2}$/;
+  if (!(slots >= 1 && slots <= 20)) throw httpError(400, 'Los espacios deben estar entre 1 y 20');
+  if (!(cents >= 0)) throw httpError(400, 'Indica el valor pagado');
+  if (!D.test(b.starts_on || '') || !D.test(b.ends_on || '') || b.ends_on < b.starts_on) throw httpError(400, 'Fechas inválidas: «hasta» no puede ser antes de «desde»');
+  const t = today(), overlap = db.prepare('SELECT COALESCE(SUM(slots),0) s FROM featured_purchases WHERE coop_id=? AND starts_on<=? AND ends_on>=?').get(c.id, b.ends_on, b.starts_on).s;
+  if (overlap + slots > 20) throw httpError(400, `Con esta compra la cooperativa tendría ${overlap + slots} espacios a la vez: el máximo es 20`);
+  const id = db.prepare('INSERT INTO featured_purchases(coop_id,slots,amount_cents,starts_on,ends_on,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').run(c.id, slots, cents, b.starts_on, b.ends_on, String(b.note || '').trim() || null, req.user.id, nowLocal()).lastInsertRowid;
+  refreshFeatured(c.id);
+  audit(req, 'create', 'featured_purchases', id, null, { coop: c.name, slots, amount_cents: cents, starts_on: b.starts_on, ends_on: b.ends_on });
+  if (b.starts_on <= t) notifyRole(c.id, ['COOP_ADMIN'], 'Espacios para rutas destacadas', `Tienes ${db.prepare('SELECT featured_limit l FROM cooperatives WHERE id=?').get(c.id).l} espacio(s) vigente(s) hasta el ${b.ends_on}. Elige tus rutas en «Rutas destacadas».`, '#/coop/featured');
+  res.status(201).json(purchases(c.id));
+});
+router.delete('/admin/featured-purchases/:id', sa, (req, res) => {
+  const p = db.prepare('SELECT * FROM featured_purchases WHERE id=?').get(+req.params.id); if (!p) throw httpError(404, 'Compra no encontrada');
+  db.prepare('DELETE FROM featured_purchases WHERE id=?').run(p.id); refreshFeatured(p.coop_id);
+  audit(req, 'delete', 'featured_purchases', p.id, p); res.json(purchases(p.coop_id));
 });
 router.put('/admin/cooperatives/:id', sa, (req, res) => {
   const c = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(+req.params.id); if (!c) throw httpError(404, 'No encontrada');

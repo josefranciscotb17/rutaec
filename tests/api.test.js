@@ -312,14 +312,15 @@ test('frecuencias por grupo y paradas por día (HU-39)', async () => {
 test('rutas destacadas con cupo fijado por el Administrador (HU-40)', async () => {
   const sa = await login('admin@rutaec.test'), g = await login('gerente.costaazul@rutaec.test');
   const cid = db.prepare("SELECT coop_id FROM users WHERE email='gerente.costaazul@rutaec.test'").get().coop_id;
-  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: g, body: { featured_limit: 5 } })).status, 403, 'la cooperativa no fija su cupo');
-  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: sa, body: { featured_limit: 2 } })).status, 200);
+  // HU-51: el cupo sale de la compra de espacios que registra el Administrador
+  const buy = { slots: 2, amount_cents: 5000, starts_on: util.addDays(util.today(), -1), ends_on: util.addDays(util.today(), 30) };
+  assert.equal((await api('POST', `/api/admin/cooperatives/${cid}/featured-purchases`, { token: g, body: buy })).status, 403, 'la cooperativa no registra su compra');
+  assert.equal((await api('POST', `/api/admin/cooperatives/${cid}/featured-purchases`, { token: sa, body: buy })).status, 201);
   const fr = (await api('GET', '/api/coop/frequencies', { token: g })).data.filter((f) => f.active);
   assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[0].id } })).status, 201);
   assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[1].id } })).status, 201);
   const third = await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: fr[2].id } });
-  assert.equal(third.status, 422); assert.equal(third.data.error, 'Alcanzaste el límite de 2 rutas destacadas permitido por el administrador');
-  assert.equal((await api('PUT', `/api/admin/cooperatives/${cid}/featured-limit`, { token: sa, body: { featured_limit: 1 } })).status, 409, 'no se baja el cupo por debajo de lo usado');
+  assert.equal(third.status, 422); assert.equal(third.data.error, 'Alcanzaste el límite de 2 rutas destacadas que compraste');
   assert.throws(() => db.prepare('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)').run(cid, fr[2].id), /FEATURED_LIMIT/, 'la base repite la regla');
   const other = db.prepare('SELECT id FROM frequencies WHERE coop_id<>? LIMIT 1').get(cid).id;
   assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: other } })).status, 404, 'no destaca frecuencias de otra cooperativa');
@@ -516,4 +517,19 @@ test('validaciones de datos en toda la app (HU-51)', async () => {
   assert.equal((await api('POST', '/api/coop/users', { token: g, body: { nombres: 'Pedro', apellidos: 'Lema', email: 'lic.mala@t.ec', role: 'BUS', license: 'E12345' } })).status, 400);
   const adm = await login('admin@rutaec.test');
   assert.equal((await api('PUT', '/api/admin/settings', { token: adm, body: { support_phone: '+593 3 245 0000' } })).status, 400);
+});
+
+test('rutas destacadas: compras de espacios con vigencia (HU-51)', async () => {
+  const sa = await login('admin@rutaec.test'), g = await login('gerente.sierraverde@rutaec.test');
+  const cid = db.prepare("SELECT coop_id FROM users WHERE email='gerente.sierraverde@rutaec.test'").get().coop_id;
+  const hoy = util.today();
+  assert.equal((await api('POST', `/api/admin/cooperatives/${cid}/featured-purchases`, { token: sa, body: { slots: 21, amount_cents: 1, starts_on: hoy, ends_on: hoy } })).status, 400);
+  assert.equal((await api('POST', `/api/admin/cooperatives/${cid}/featured-purchases`, { token: sa, body: { slots: 1, amount_cents: 1, starts_on: hoy, ends_on: util.addDays(hoy, -1) } })).status, 400);
+  const r = await api('POST', `/api/admin/cooperatives/${cid}/featured-purchases`, { token: sa, body: { slots: 1, amount_cents: 2500, starts_on: hoy, ends_on: util.addDays(hoy, 10), note: 'Prueba' } });
+  assert.equal(r.status, 201); assert.equal(r.data[0].state, 'VIGENTE');
+  const f = (await api('GET', '/api/coop/frequencies', { token: g })).data.find((x) => x.active);
+  assert.equal((await api('POST', '/api/coop/featured-routes', { token: g, body: { frequency_id: f.id } })).status, 201);
+  db.prepare('UPDATE featured_purchases SET starts_on=?, ends_on=? WHERE id=?').run(util.addDays(hoy, -20), util.addDays(hoy, -1), r.data[0].id); // la compra venció
+  const st = (await api('GET', '/api/coop/featured-routes', { token: g })).data;
+  assert.equal(st.limit, 0); assert.equal(st.used, 0, 'al vencer la compra, la ruta deja de estar destacada');
 });

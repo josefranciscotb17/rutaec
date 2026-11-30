@@ -164,7 +164,9 @@
 | `POST` | `/api/admin/logo` | Administrador |
 | `GET` | `/api/admin/cooperatives` | Administrador |
 | `POST` | `/api/admin/cooperatives` | Administrador |
-| `PUT` | `/api/admin/cooperatives/:id/featured-limit` | Administrador |
+| `GET` | `/api/admin/cooperatives/:id/featured-purchases` | Administrador |
+| `POST` | `/api/admin/cooperatives/:id/featured-purchases` | Administrador |
+| `DELETE` | `/api/admin/featured-purchases/:id` | Administrador |
 | `PUT` | `/api/admin/cooperatives/:id` | Administrador |
 | `GET` | `/api/admin/geo` | Administrador |
 | `POST` | `/api/admin/cities` | Administrador |
