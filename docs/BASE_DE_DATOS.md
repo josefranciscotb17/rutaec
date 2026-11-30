@@ -103,4 +103,17 @@ Reglas:
 2. Cada migración corre en una transacción; si falla o deja llaves foráneas rotas (`PRAGMA foreign_key_check`), se revierte completa y el servidor no arranca.
 3. Para cambiar un `CHECK` o un `NOT NULL`, SQLite exige reconstruir la tabla: `CREATE TABLE x_new` → `INSERT INTO x_new SELECT …` → `DROP TABLE x` → `ALTER TABLE x_new RENAME TO x` → recrear índices.
 4. Una migración ya fusionada en `develop` no se edita nunca: si hay un error, se corrige con una migración nueva.
-5. Números reservados para la v0.6.0: 001 control de versiones, 002 roles, 003 ventanilla global, 004 asientos y fotos, 005 frecuencias, 006 rutas destacadas, 007 pasajeros y descuentos, 008 abordaje en ruta.
+5. Migraciones de la v0.6.0 (en este orden, cada una con su historia):
+
+| Archivo | Cambio | HU |
+|---|---|---|
+| `001_schema_version.sql` | Control de versiones del esquema | HU-33 |
+| `002_roles.sql` | 5 roles, `crew_position`, CHECK de cooperativa (reconstruye `users`) | HU-36 |
+| `003_ventanilla_global.sql` | Oficinistas sin cooperativa y disparadores | HU-48 |
+| `004_asientos_fotos.sql` | `bus_seats.kind`, baño, `bus_photos`, color secundario y redes, grupo obligatorio | HU-37, HU-38 |
+| `005_frecuencias.sql` | Grupo y resolución ANT obligatorios (reconstruye `frequencies`), días por parada | HU-39 |
+| `006_destacadas.sql` | `featured_limit`, `featured_routes` y disparadores | HU-40 |
+| `007_pasajeros_descuentos.sql` | `birth_date`, `conadis_number`, `fares.ant_reference` | HU-41 |
+| `008_abordaje_en_ruta.sql` | `tickets.boarding_ord`, `scan_events.stop_ord` | HU-42 |
+| `009_devoluciones_caja.sql` | `cash_refunds` y `tickets.voided_at`: devoluciones en efectivo al anular | HU-51 |
+| `010_compras_destacadas.sql` | `featured_purchases`: compras de espacios para rutas destacadas | HU-51 |
