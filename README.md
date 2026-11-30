@@ -48,12 +48,12 @@ Otros comandos:
 |---|---|---|
 | Cliente | `cliente@rutaec.test` (también `cliente2…4`) | Buscar, comprar, subir comprobante, ver boletos con QR |
 | Cliente de tercera edad | `abuela@rutaec.test` (solo con `npm run db:defensa`) | Descuento calculado con la fecha de nacimiento |
-| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina2.andina@…` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
+| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
 | Bus | `chofer1.andina@rutaec.test` … `chofer14…` | Iniciar y finalizar el viaje, escanear QR, vender en ruta |
 | Cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, asientos, fotos, frecuencias, hojas de ruta, rutas destacadas, reportes |
 | Administrador | `admin@rutaec.test` | Cooperativas, usuarios y oficinistas, cupo de destacadas, marca, reglas, auditoría |
 
-La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=true`.
+Las cuentas se escriben en la pantalla de ingreso (no hay botones de acceso rápido).
 
 **Casos ya preparados para probar:** una orden de `cliente2` con *comprobante en revisión* (oficina → Pagos por validar), una *reserva para pagar en efectivo* de `cliente3` (Órdenes → Cobrar), boletos de `cliente@` listos con QR, viajes de hoy con ventas para escanear y viajes finalizados con historial/calificaciones para los reportes.
 

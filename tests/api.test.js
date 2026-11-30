@@ -96,7 +96,9 @@ test('permisos: cliente no accede a oficina, admin ni cooperativa; cooperativas 
 });
 
 test('venta en oficina en efectivo exige caja abierta y cuadra el cierre', async () => {
-  const off = await login('oficina2.sierraverde@rutaec.test');
+  // Oficinista nuevo, sin caja abierta (los oficinistas del seed ya tienen su caja del día)
+  db.prepare("INSERT INTO users(email,nombres,apellidos,password_hash,role) VALUES('caja.nueva@rutaec.test','Caja','Nueva',?,'OFFICE')").run(require('bcryptjs').hashSync('Demo1234!', 4));
+  const off = await login('caja.nueva@rutaec.test');
   const date = util.addDays(util.today(), 3);
   const trips = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data; assert.ok(trips.length);
   const t = trips[0];
@@ -376,7 +378,7 @@ test('venta en ruta guarda la parada real de abordaje (HU-42)', async () => {
 });
 
 test('datos sensibles: auditoría y respuestas sin fecha de nacimiento ni carné en claro (HU-45)', async () => {
-  const off = await login('oficina2.andina@rutaec.test');
+  const off = await login('oficina.costaazul@rutaec.test');
   const date = util.addDays(util.today(), 7), t = (await api('GET', `/api/office/trips?date=${date}`, { token: off })).data[0];
   const seat = (await api('GET', `/api/office/trips/${t.id}/seats?from=0&to=${t.stops.length - 1}`, { token: off })).data.seats.find((s) => s.status === 'libre');
   const ced = util.makeCedula('171717171');

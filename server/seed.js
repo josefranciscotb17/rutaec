@@ -127,7 +127,6 @@ async function run({ force = false } = {}) {
       const mk = (email, nom, ape, role, extra) => user(email, nom, ape, role, { coop: cid, ...extra });
       mk(`gerente.${C.key}@rutaec.test`, 'Gerente', C.short, 'COOP_ADMIN');
       user(`oficina.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { void: true }); // ventanilla global (HU-48): sin cooperativa
-      user(`oficina2.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE');
       // HU-51: un solo rol Bus. Dos tripulantes por bus (el segundo acompaña); crew_position queda en CHOFER por el CHECK de la migración 002
       for (let i = 1; i <= C.nbuses * 2; i++) {
         const id = mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', license: 'E' + (1000000 + i * 1111 + cid), licExp: addDays(T, i === 2 ? 20 : 400) });

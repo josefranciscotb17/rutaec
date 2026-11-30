@@ -1,7 +1,6 @@
 /* Cliente: inicio, búsqueda, selección de asientos, pasajeros y pago */
 'use strict';
 async function catalog() { if (!App.cat) App.cat = await api('/catalog'); return App.cat; }
-const cityId = (n) => (App.cat.cities.find((c) => c.name === n) || {}).id;
 
 /* Componente reutilizable: mapa de asientos (cliente, oficina y chofer) */
 /** Posiciones del baño (HU-37): las 2 celdas que faltan a la derecha de la última fila del piso 1. */
@@ -26,19 +25,16 @@ function seatMapHtml(seats, selected = new Set(), bathroom = false) {
 /* ---------- Inicio ---------- */
 route('/', async () => {
   const cat = await catalog(), cfg = App.cfg, t = todayStr();
-  const popular = [['Quito', 'Cuenca'], ['Guayaquil', 'Cuenca'], ['Quito', 'Manta'], ['Cuenca', 'Guayaquil'], ['Quito', 'Ambato'], ['Guayaquil', 'Machala']].filter(([a, b]) => cityId(a) && cityId(b));
   paint(view(), html`<section class="hero"><h1>${cfg.tagline}</h1><p>Compara cooperativas, elige tu asiento en el mapa del bus y viaja mostrando el código QR de tu celular. Compra en minutos, sin filas.</p>
     <form class="searchbox" data-submit="doSearch"><div><label>Origen</label><select name="origin" required><option value="">Selecciona…</option>${opts(cat.cities, '', (c) => c.id, (c) => `${c.name} (${c.province})`)}</select></div>
     <div><label>Destino</label><select name="dest" required><option value="">Selecciona…</option>${opts(cat.cities, '', (c) => c.id, (c) => `${c.name} (${c.province})`)}</select></div>
     <div><label>Fecha de viaje</label><input type="date" name="date" min="${t}" max="${addD(t, 90)}" value="${t}" required></div>
     <div><label>Pasajeros</label><select name="pax">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => html`<option>${n}</option>`)}</select></div>
     <button class="btn acc lg">Buscar</button></form></section>
-    ${cat.featured && cat.featured.length ? html`<h2>Rutas destacadas</h2><div class="grid g3 mb">${cat.featured.map((r) => html`<a class="card feat" style="color:inherit;border-left:5px solid ${r.color}" href="#/search?origin=${r.origin_id}&dest=${r.dest_id}&date=${addD(t, 1)}&coop=${r.coop_id}">${coopLogo(r.logo, r.coop || r.coop_name, r.color, 40)}<div><h3 style="margin:0">${r.origin} → ${r.dest}</h3><p class="small muted" style="margin:4px 0 0">${r.coop || r.coop_name} · sale ${r.depart_time}</p></div></a>`)}</div>` : ''}
-    <h2>Rutas populares</h2><div class="row mb">${popular.map(([a, b]) => html`<a class="btn sec" href="#/search?origin=${cityId(a)}&dest=${cityId(b)}&date=${addD(t, 1)}">${a} → ${b}</a>`)}</div>
+    ${cat.featured && cat.featured.length ? html`<h2>Rutas destacadas</h2><div class="grid g3 mb">${cat.featured.map((r) => html`<a class="card feat" style="color:inherit;border-left:5px solid ${r.color}" href="#/search?origin=${r.origin_id}&dest=${r.dest_id}&date=${addD(t, 1)}&coop=${r.coop_id}&pax=1">${coopLogo(r.logo, r.coop || r.coop_name, r.color, 40)}<div><h3 style="margin:0">${r.origin} → ${r.dest}</h3><p class="small muted" style="margin:4px 0 0">${r.coop || r.coop_name} · sale ${r.depart_time}</p></div></a>`)}</div>` : ''}
     <div class="grid g3"><div class="card feat"><div class="ic">🎫</div><div><h3>Boleto con QR</h3><p class="muted small">Abre tu boleto en el celular o descárgalo en PDF. El chofer lo escanea al abordar.</p></div></div>
     <div class="card feat"><div class="ic">💺</div><div><h3>Elige tu asiento</h3><p class="muted small">Mapa interactivo del bus real que te llevará, por tramo de viaje.</p></div></div>
-    <div class="card feat"><div class="ic">🏦</div><div><h3>Paga como prefieras</h3><p class="muted small">Transferencia o depósito con comprobante, o reserva y paga en efectivo en la oficina.</p></div></div></div>
-    <div class="card mt"><h2>Cooperativas</h2><div class="row">${cat.coops.map((c) => html`<span class="chip" style="background:${c.color}22;color:${c.color}">${c.name}</span>`)}</div></div>`);
+    <div class="card feat"><div class="ic">🏦</div><div><h3>Paga como prefieras</h3><p class="muted small">Transferencia o depósito con comprobante, o reserva y paga en efectivo en la oficina.</p></div></div></div>`);
 });
 App.A.doSearch = (f) => { const o = formObj(f); if (o.origin === o.dest) return toast('El origen y el destino deben ser distintos', 'err'); go(`/search?origin=${o.origin}&dest=${o.dest}&date=${o.date}&pax=${o.pax || 1}`); };
 
@@ -54,7 +50,7 @@ route('/search', async (p, q) => {
     <div class="row"><a class="btn ghost sm" href="${nav(addD(q.date, -1))}" ${q.date <= todayStr() ? raw('style="visibility:hidden"') : ''}>◀ Día anterior</a><a class="btn ghost sm" href="${nav(addD(q.date, 1))}">Día siguiente ▶</a><a class="btn sec sm" href="#/">Cambiar búsqueda</a></div></div>
     <div class="cols2"><aside class="card filters"><h3>Filtros</h3><form id="filters">
       ${sel('coop', 'Cooperativa', cat.coops.map((c) => ({ v: c.id, l: c.name })))}${sel('seat_type', 'Tipo de asiento', cat.seat_types.map((x) => ({ v: x, l: x })))}${sel('kind', 'Servicio', [{ v: 'DIRECTA', l: 'Directo' }, { v: 'CON_PARADAS', l: 'Con paradas' }])}
-      ${sel('chassis', 'Chasis', cat.chassis.map((x) => ({ v: x, l: x })))}${sel('body', 'Carrocería', cat.bodies.map((x) => ({ v: x, l: x })))}
+      <div class="field"><label>Pasajeros</label><select name="pax" data-change="filt">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => html`<option ${String(q.pax || 1) === String(n) ? raw('selected') : ''}>${n}</option>`)}</select></div>
       <div class="row"><div class="grow field"><label>Desde</label><input type="time" name="from_time" value="${q.from_time || ''}" data-change="filt"></div><div class="grow field"><label>Hasta</label><input type="time" name="to_time" value="${q.to_time || ''}" data-change="filt"></div></div>
       <div class="field"><label>Ordenar por</label><select name="sort" data-change="filt">${[['', 'Hora de salida'], ['price', 'Precio'], ['duration', 'Duración']].map(([v, l]) => html`<option value="${v}" ${q.sort === v ? raw('selected') : ''}>${l}</option>`)}</select></div></form></aside>
     <div>${list.length ? list.map((t) => tripCard(t, q)) : html`<div class="card">${empty('No hay viajes con esos criterios. Prueba otro día o quita filtros.', '🚌')}</div>`}</div></div>`);
