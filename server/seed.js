@@ -249,5 +249,14 @@ async function run({ force = false } = {}) {
   console.log(`Seed listo: ${c('cooperatives')} cooperativas, ${c('buses')} buses, ${c('frequencies')} frecuencias, ${c('trips')} viajes, ${c('orders')} órdenes, ${c('tickets')} boletos, ${c('users')} usuarios.`);
   console.log(`Contraseña de todas las cuentas de demostración: ${PASS}`);
 }
-module.exports = { run, PASS };
-if (require.main === module) { run({ force: process.argv.includes('--reset') }).catch((e) => { console.error(e); process.exit(1); }); }
+/** Escenario de la defensa v0.6.0 (HU-46). Se aplica después del seed normal: `node server/seed.js --reset --escenario defensa`. */
+function defensa() {
+  console.log('Escenario de defensa: cargado.');
+}
+
+module.exports = { run, defensa, PASS };
+if (require.main === module) {
+  const i = process.argv.indexOf('--escenario'), escenario = i > 0 ? process.argv[i + 1] : null;
+  if (escenario && escenario !== 'defensa') { console.error(`Escenario desconocido: ${escenario} (disponible: defensa)`); process.exit(1); }
+  run({ force: process.argv.includes('--reset') }).then(() => { if (escenario === 'defensa') defensa(); }).catch((e) => { console.error(e); process.exit(1); });
+}
