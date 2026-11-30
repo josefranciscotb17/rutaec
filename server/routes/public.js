@@ -5,6 +5,7 @@ const S = require('../lib/settings');
 const core = require('../lib/core');
 const { nowLocal, diffMinutes, httpError, hhmm } = require('../lib/util');
 const { hmac } = require('../lib/auth');
+const { refreshFeatured } = require('../lib/featured');
 
 const verifyLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -18,10 +19,16 @@ router.get('/config', (req, res) => res.json({ ...S.publicConfig(), demo: proces
 router.get('/catalog', (req, res) => {
   res.json({
     cities: db.prepare(`SELECT ci.id, ci.name, p.name AS province FROM cities ci JOIN provinces p ON p.id=ci.province_id WHERE EXISTS (SELECT 1 FROM terminals t WHERE t.city_id=ci.id) ORDER BY ci.name`).all(),
-    coops: db.prepare('SELECT id,name,short_name,color FROM cooperatives WHERE active=1 ORDER BY name').all(),
+    coops: db.prepare('SELECT id,name,short_name,color,logo FROM cooperatives WHERE active=1 ORDER BY name').all(),
     chassis: db.prepare("SELECT DISTINCT chassis_brand v FROM buses WHERE chassis_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     bodies: db.prepare("SELECT DISTINCT body_brand v FROM buses WHERE body_brand IS NOT NULL ORDER BY 1").all().map(r => r.v),
     seat_types: db.prepare('SELECT DISTINCT name FROM seat_types ORDER BY name').all().map(r => r.name),
+    // Rutas destacadas (HU-40): frecuencias activas de cooperativas activas, en el orden en que se destacaron (cupo al día, HU-51)
+    featured: (refreshFeatured(), 0) ||  db.prepare(`SELECT fr.frequency_id, f.depart_time, c.id AS coop_id, c.short_name AS coop, c.name AS coop_name, c.color, c.logo,
+        co.id AS origin_id, co.name AS origin, cd.id AS dest_id, cd.name AS dest
+      FROM featured_routes fr JOIN frequencies f ON f.id=fr.frequency_id JOIN cooperatives c ON c.id=fr.coop_id
+      JOIN terminals tox ON tox.id=f.origin_terminal_id JOIN cities co ON co.id=tox.city_id JOIN terminals tdx ON tdx.id=f.dest_terminal_id JOIN cities cd ON cd.id=tdx.city_id
+      WHERE f.active=1 AND c.active=1 ORDER BY fr.created_at, fr.frequency_id`).all(),
   });
 });
 
@@ -63,23 +70,39 @@ router.get('/search', (req, res) => {
 });
 function card(t, a, b, dep, arr, base, sm, free, types = []) {
   const prices = sm.seats.filter(s => s.sellable && s.price_cents != null).map(s => s.price_cents);
-  const rating = db.prepare('SELECT ROUND(AVG(r.stars),1) avg, COUNT(*) n FROM ratings r JOIN trips tt ON tt.id=r.trip_id JOIN frequencies ff ON ff.id=tt.frequency_id WHERE ff.coop_id=?').get(t.coop_id);
   return {
-    trip_id: t.id, coop_id: t.coop_id, coop_name: t.coop_name, coop_color: t.coop_color, bus_number: t.bus_number, plate: t.plate, kind: t.kind, from_ord: a.ord, to_ord: b.ord,
+    trip_id: t.id, coop_id: t.coop_id, coop_name: t.coop_name, coop_color: t.coop_color, coop_color2: t.coop_color2, coop_logo: t.coop_logo, bus_number: t.bus_number, plate: t.plate, kind: t.kind, from_ord: a.ord, to_ord: b.ord,
     origin: a.city, origin_terminal: a.terminal, dest: b.city, dest_terminal: b.terminal, depart_at: dep, arrive_at: arr, duration_min: diffMinutes(arr, dep),
     price_from_cents: prices.length ? Math.min(...prices) : base, free_seats: free.length, capacity: t.capacity, seat_types: types, chassis_brand: t.chassis_brand, body_brand: t.body_brand,
-    amenities: JSON.parse(t.amenities || '[]'), photo: t.photo, rating: rating && rating.n ? rating : null, platform: t.platform,
+    amenities: JSON.parse(t.amenities || '[]'), photo: t.photo, platform: t.platform,
   };
 }
 router.get('/trips/:id', (req, res) => {
   const t = core.getTrip(+req.params.id); if (!t) throw httpError(404, 'Viaje no encontrado');
   t.amenities = JSON.parse(t.amenities || '[]');
+  t.photos = db.prepare('SELECT url FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(t.bus_id).map((p) => p.url); // galería (HU-38)
+  if (!t.photos.length && t.photo) t.photos = [t.photo];
   const { driver_id, assistant_id, ...pub } = t;
   res.json(pub);
 });
 router.get('/trips/:id/seats', (req, res) => {
   const m = core.seatMap(+req.params.id, +req.query.from, +req.query.to, +req.query.order || 0);
-  res.json({ seats: m.seats, floors: m.trip.floors });
+  res.json({ seats: m.seats, floors: m.trip.floors, bathroom: !!m.trip.has_bathroom });
+});
+
+/** Cotización (HU-41): el servidor es la única autoridad de precio. No crea nada. */
+router.post('/quote', (req, res) => {
+  const b = req.body || {}, t = core.getTrip(+b.tripId); if (!t) throw httpError(404, 'Viaje no encontrado');
+  const a = +b.from, z = +b.to; if (!(z > a) || !core.stopAt(t, a) || !core.stopAt(t, z)) throw httpError(400, 'Tramo inválido');
+  const base = core.fareFor(t.frequency_id, a, z); if (base == null) throw httpError(400, 'No hay tarifa definida para ese tramo');
+  const sp = core.seasonPct(t.coop_id, t.date);
+  const seats = (Array.isArray(b.seats) ? b.seats : []).map((s) => {
+    const seat = db.prepare('SELECT s.id, s.label, st.factor_pct FROM bus_seats s JOIN seat_types st ON st.id=s.seat_type_id WHERE s.id=? AND s.bus_id=?').get(+s.seatId, t.bus_id);
+    if (!seat) throw httpError(400, 'Asiento inválido');
+    const category = core.resolveCategory(s, t.date), pr = core.priceTicket({ base, factorPct: seat.factor_pct, seasonPct: sp, category });
+    return { seatId: seat.id, label: seat.label, category, base_cents: pr.base, discount_cents: pr.discount, fee_cents: pr.fee, total_cents: pr.total };
+  });
+  res.json({ seats, total_cents: seats.reduce((s, x) => s + x.total_cents, 0) });
 });
 
 /** Verificación pública del QR (lo que abre la cámara de un celular) */

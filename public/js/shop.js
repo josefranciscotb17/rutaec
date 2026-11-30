@@ -1,36 +1,40 @@
 /* Cliente: inicio, búsqueda, selección de asientos, pasajeros y pago */
 'use strict';
 async function catalog() { if (!App.cat) App.cat = await api('/catalog'); return App.cat; }
-const cityId = (n) => (App.cat.cities.find((c) => c.name === n) || {}).id;
 
 /* Componente reutilizable: mapa de asientos (cliente, oficina y chofer) */
-function seatMapHtml(seats, selected = new Set()) {
-  const floors = [...new Set(seats.map((s) => s.floor))].sort();
+/** Posiciones del baño (HU-37): las 2 celdas que faltan a la derecha de la última fila del piso 1. */
+function bathCells(seats) {
+  const f1 = seats.filter((s) => s.floor === 1); if (!f1.length) return [];
+  const lastRow = Math.max(...f1.map((s) => s.row)), cols = [...new Set(f1.map((s) => s.col))].sort((a, b) => a - b);
+  const used = new Set(f1.filter((s) => s.row === lastRow).map((s) => s.col));
+  return cols.filter((c) => !used.has(c)).slice(-2).map((c) => ({ row: lastRow, col: c }));
+}
+function seatMapHtml(seats, selected = new Set(), bathroom = false) {
+  const floors = [...new Set(seats.map((s) => s.floor))].sort(), bath = bathroom ? bathCells(seats) : [];
   return html`<div class="bus"><div class="wheel">🛞 Frente</div>${floors.map((f) => {
     const list = seats.filter((s) => s.floor === f), maxCol = Math.max(...list.map((s) => s.col));
     return html`<div>${floors.length > 1 ? html`<div class="small muted center mb">Piso ${f}</div>` : ''}<div class="deck" style="grid-template-columns:repeat(${maxCol},42px)">${list.map((s) => {
-      const sel = selected.has(s.id), cls = `seat ${/vip/i.test(s.type) ? 'vip' : /piso/i.test(s.type) ? 'sup' : ''} ${sel ? 'sel' : s.status}`;
-      return html`<button type="button" class="${cls}" style="grid-row:${s.row};grid-column:${s.col}" data-act="seat" data-id="${s.id}" ${s.status === 'libre' || s.status === 'mio' ? '' : raw('disabled')} title="Asiento ${s.label} · ${s.type}${s.price_cents != null ? ' · ' + money(s.price_cents) : ''}${s.status !== 'libre' ? ' · ' + s.status : ''}">${s.label}</button>`;
-    })}</div></div>`;
+      const sel = selected.has(s.id), cls = `seat ${s.kind === 'DISCAPACIDAD' ? 'dis' : /vip/i.test(s.type) || s.kind === 'VIP' ? 'vip' : /piso/i.test(s.type) ? 'sup' : ''} ${sel ? 'sel' : s.status}`;
+      return html`<button type="button" class="${cls}" style="grid-row:${s.row};grid-column:${s.col}" data-act="seat" data-id="${s.id}" ${s.status === 'libre' || s.status === 'mio' ? '' : raw('disabled')} title="Asiento ${s.label} · ${s.type}${s.price_cents != null ? ' · ' + money(s.price_cents) : ''}${s.kind === 'DISCAPACIDAD' ? ' · preferencial (discapacidad)' : ''}${s.status !== 'libre' ? ' · ' + s.status : ''}">${s.label}</button>`;
+    })}${f === 1 ? bath.map((b) => html`<div class="bath" style="grid-row:${b.row};grid-column:${b.col}" title="Baño">🚻</div>`) : ''}</div></div>`;
   })}</div>
-  <div class="legend"><span><i style="background:#eaf1fb;border-color:#9bb3d3"></i>Libre</span><span><i style="background:#fff6dc;border-color:#c79a1a"></i>VIP</span><span><i style="background:var(--primary);border-color:var(--primary)"></i>Tu selección</span><span><i style="background:#ffe3a8;border-color:#e0a520"></i>Reservado</span><span><i style="background:#d9dde4;border-color:#c0c6d0"></i>Ocupado</span></div>`;
+  <div class="legend"><span><i style="background:#eaf1fb;border-color:#9bb3d3"></i>Libre</span><span><i style="background:#fff6dc;border-color:#c79a1a"></i>VIP</span><span><i style="background:#e3f6f1;border-color:#2a9d8f"></i>Discapacidad</span><span><i style="background:var(--primary);border-color:var(--primary)"></i>Tu selección</span><span><i style="background:#ffe3a8;border-color:#e0a520"></i>Reservado</span><span><i style="background:#d9dde4;border-color:#c0c6d0"></i>Ocupado</span></div>`;
 }
 
 /* ---------- Inicio ---------- */
 route('/', async () => {
   const cat = await catalog(), cfg = App.cfg, t = todayStr();
-  const popular = [['Quito', 'Cuenca'], ['Guayaquil', 'Cuenca'], ['Quito', 'Manta'], ['Cuenca', 'Guayaquil'], ['Quito', 'Ambato'], ['Guayaquil', 'Machala']].filter(([a, b]) => cityId(a) && cityId(b));
   paint(view(), html`<section class="hero"><h1>${cfg.tagline}</h1><p>Compara cooperativas, elige tu asiento en el mapa del bus y viaja mostrando el código QR de tu celular. Compra en minutos, sin filas.</p>
     <form class="searchbox" data-submit="doSearch"><div><label>Origen</label><select name="origin" required><option value="">Selecciona…</option>${opts(cat.cities, '', (c) => c.id, (c) => `${c.name} (${c.province})`)}</select></div>
     <div><label>Destino</label><select name="dest" required><option value="">Selecciona…</option>${opts(cat.cities, '', (c) => c.id, (c) => `${c.name} (${c.province})`)}</select></div>
     <div><label>Fecha de viaje</label><input type="date" name="date" min="${t}" max="${addD(t, 90)}" value="${t}" required></div>
     <div><label>Pasajeros</label><select name="pax">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => html`<option>${n}</option>`)}</select></div>
     <button class="btn acc lg">Buscar</button></form></section>
-    <h2>Rutas populares</h2><div class="row mb">${popular.map(([a, b]) => html`<a class="btn sec" href="#/search?origin=${cityId(a)}&dest=${cityId(b)}&date=${addD(t, 1)}">${a} → ${b}</a>`)}</div>
+    ${cat.featured && cat.featured.length ? html`<h2>Rutas destacadas</h2><div class="grid g3 mb">${cat.featured.map((r) => html`<a class="card feat" style="color:inherit;border-left:5px solid ${r.color}" href="#/search?origin=${r.origin_id}&dest=${r.dest_id}&date=${addD(t, 1)}&coop=${r.coop_id}&pax=1">${coopLogo(r.logo, r.coop || r.coop_name, r.color, 40)}<div><h3 style="margin:0">${r.origin} → ${r.dest}</h3><p class="small muted" style="margin:4px 0 0">${r.coop || r.coop_name} · sale ${r.depart_time}</p></div></a>`)}</div>` : ''}
     <div class="grid g3"><div class="card feat"><div class="ic">🎫</div><div><h3>Boleto con QR</h3><p class="muted small">Abre tu boleto en el celular o descárgalo en PDF. El chofer lo escanea al abordar.</p></div></div>
     <div class="card feat"><div class="ic">💺</div><div><h3>Elige tu asiento</h3><p class="muted small">Mapa interactivo del bus real que te llevará, por tramo de viaje.</p></div></div>
-    <div class="card feat"><div class="ic">🏦</div><div><h3>Paga como prefieras</h3><p class="muted small">Transferencia o depósito con comprobante, o reserva y paga en efectivo en la oficina.</p></div></div></div>
-    <div class="card mt"><h2>Cooperativas</h2><div class="row">${cat.coops.map((c) => html`<span class="chip" style="background:${c.color}22;color:${c.color}">${c.name}</span>`)}</div></div>`);
+    <div class="card feat"><div class="ic">🏦</div><div><h3>Paga como prefieras</h3><p class="muted small">Transferencia o depósito con comprobante, o reserva y paga en efectivo en la oficina.</p></div></div></div>`);
 });
 App.A.doSearch = (f) => { const o = formObj(f); if (o.origin === o.dest) return toast('El origen y el destino deben ser distintos', 'err'); go(`/search?origin=${o.origin}&dest=${o.dest}&date=${o.date}&pax=${o.pax || 1}`); };
 
@@ -46,7 +50,7 @@ route('/search', async (p, q) => {
     <div class="row"><a class="btn ghost sm" href="${nav(addD(q.date, -1))}" ${q.date <= todayStr() ? raw('style="visibility:hidden"') : ''}>◀ Día anterior</a><a class="btn ghost sm" href="${nav(addD(q.date, 1))}">Día siguiente ▶</a><a class="btn sec sm" href="#/">Cambiar búsqueda</a></div></div>
     <div class="cols2"><aside class="card filters"><h3>Filtros</h3><form id="filters">
       ${sel('coop', 'Cooperativa', cat.coops.map((c) => ({ v: c.id, l: c.name })))}${sel('seat_type', 'Tipo de asiento', cat.seat_types.map((x) => ({ v: x, l: x })))}${sel('kind', 'Servicio', [{ v: 'DIRECTA', l: 'Directo' }, { v: 'CON_PARADAS', l: 'Con paradas' }])}
-      ${sel('chassis', 'Chasis', cat.chassis.map((x) => ({ v: x, l: x })))}${sel('body', 'Carrocería', cat.bodies.map((x) => ({ v: x, l: x })))}
+      <div class="field"><label>Pasajeros</label><select name="pax" data-change="filt">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => html`<option ${String(q.pax || 1) === String(n) ? raw('selected') : ''}>${n}</option>`)}</select></div>
       <div class="row"><div class="grow field"><label>Desde</label><input type="time" name="from_time" value="${q.from_time || ''}" data-change="filt"></div><div class="grow field"><label>Hasta</label><input type="time" name="to_time" value="${q.to_time || ''}" data-change="filt"></div></div>
       <div class="field"><label>Ordenar por</label><select name="sort" data-change="filt">${[['', 'Hora de salida'], ['price', 'Precio'], ['duration', 'Duración']].map(([v, l]) => html`<option value="${v}" ${q.sort === v ? raw('selected') : ''}>${l}</option>`)}</select></div></form></aside>
     <div>${list.length ? list.map((t) => tripCard(t, q)) : html`<div class="card">${empty('No hay viajes con esos criterios. Prueba otro día o quita filtros.', '🚌')}</div>`}</div></div>`);
@@ -54,8 +58,8 @@ route('/search', async (p, q) => {
 App.A.filt = () => { const q = parseHash().q; const o = formObj($('#filters')); Object.keys(o).forEach((k) => { if (o[k]) q[k] = o[k]; else delete q[k]; }); go('/search?' + new URLSearchParams(q)); };
 function tripCard(t, q) {
   const amen = t.amenities.slice(0, 4).map((a) => html`<span class="chip gray">${a}</span> `);
-  return html`<div class="card trip mb" style="border-color:${t.coop_color}"><div><div class="time">${ftime(t.depart_at)}</div><div class="small muted">${t.origin_terminal}</div></div>
-    <div><div class="row small" style="gap:8px"><b style="color:${t.coop_color}">${t.coop_name}</b>${t.kind === 'DIRECTA' ? html`<span class="chip ok">Directo</span>` : html`<span class="chip info">Con paradas</span>`}${t.rating ? html`<span class="chip warn">★ ${t.rating.avg} (${t.rating.n})</span>` : ''}</div>
+  return html`<div class="card trip mb" style="border-color:${t.coop_color};border-top:4px solid ${t.coop_color2 || t.coop_color}"><div><div class="time">${ftime(t.depart_at)}</div><div class="small muted">${t.origin_terminal}</div></div>
+    <div><div class="row small" style="gap:8px">${coopLogo(t.coop_logo, t.coop_name, t.coop_color, 26)}<b style="color:${t.coop_color}">${t.coop_name}</b>${t.kind === 'DIRECTA' ? html`<span class="chip ok">Directo</span>` : html`<span class="chip info">Con paradas</span>`}</div>
       <div class="bar mt"><span>${ftime(t.depart_at)}</span><i></i><span>${dur(t.duration_min)}</span><i></i><span><b>${ftime(t.arrive_at)}</b> ${t.arrive_at.slice(0, 10) !== t.depart_at.slice(0, 10) ? '(+1)' : ''}</span></div>
       <div class="small muted mt">Bus ${t.bus_number} · ${t.chassis_brand || ''} ${t.body_brand || ''} · ${t.dest_terminal}</div><div class="mt">${amen}${t.seat_types.map((s) => html`<span class="chip">${s.name}: ${money(s.price_cents)} (${s.free} libres)</span> `)}</div></div>
     <div class="right"><div class="muted small">Desde</div><div style="font-size:1.6rem;font-weight:800">${money(t.price_from_cents)}</div><div class="small ${t.free_seats < 6 ? 'err' : 'muted'}" style="${t.free_seats < 6 ? 'color:var(--err)' : ''}">${t.soldout ? 'Agotado' : t.free_seats + ' asientos libres'}</div>
@@ -71,8 +75,8 @@ route('/trip/:id', async (p, q) => {
   await drawTrip();
   every(refreshSeats, 20000);
 });
-async function loadSeats() { const r = await api(`/trips/${Sel.tripId}/seats?from=${Sel.from}&to=${Sel.to}`); Sel.all = r.seats; for (const id of [...Sel.seats.keys()]) { const s = r.seats.find((x) => x.id === id); if (!s || s.status !== 'libre') { Sel.seats.delete(id); toast('Un asiento seleccionado ya no está disponible', 'err'); } } }
-async function refreshSeats() { if (!Sel || Sel.step !== 1) return; try { await loadSeats(); paint($('#seatArea'), seatMapHtml(Sel.all, new Set(Sel.seats.keys()))); drawSummary(); } catch (e) { /* */ } }
+async function loadSeats() { const r = await api(`/trips/${Sel.tripId}/seats?from=${Sel.from}&to=${Sel.to}`); Sel.all = r.seats; Sel.bath = r.bathroom; for (const id of [...Sel.seats.keys()]) { const s = r.seats.find((x) => x.id === id); if (!s || s.status !== 'libre') { Sel.seats.delete(id); toast('Un asiento seleccionado ya no está disponible', 'err'); } } }
+async function refreshSeats() { if (!Sel || Sel.step !== 1) return; try { await loadSeats(); paint($('#seatArea'), seatMapHtml(Sel.all, new Set(Sel.seats.keys()), Sel.bath)); drawSummary(); } catch (e) { /* */ } }
 async function drawTrip() {
   const t = Sel.trip, a = t.stops.find((s) => s.ord === Sel.from), b = t.stops.find((s) => s.ord === Sel.to), max = App.cfg.max_seats || 10;
   if (!Sel.all.length) await loadSeats();
@@ -80,13 +84,17 @@ async function drawTrip() {
   paint(view(), html`<a href="javascript:history.back()" class="small" data-act="back">◀ Volver a resultados</a>
     <div class="steps mt"><span class="${Sel.step === 1 ? 'on' : 'done'}">1 · Asientos</span><span class="${Sel.step === 2 ? 'on' : ''}">2 · Pasajeros</span><span>3 · Pago</span><span>4 · Boleto</span></div>
     <div class="card mb"><div class="row spread"><div class="route"><div>${a.city}<small>${a.terminal}</small></div><span>→</span><div>${b.city}<small>${b.terminal}</small></div></div>
-    <div class="right"><b style="color:${t.coop_color}">${t.coop_name}</b><div class="small muted">${fdt(addMin(t.depart_at, a.minutes))} · Bus ${t.bus_number} (${t.plate})</div></div></div></div>
+    <div class="right"><div class="row" style="gap:8px;justify-content:flex-end">${coopLogo(t.coop_logo, t.coop_name, t.coop_color, 34)}<b style="color:${t.coop_color}">${t.coop_name}</b></div><div class="small muted">${fdt(addMin(t.depart_at, a.minutes))} · Bus ${t.bus_number} (${t.plate})</div></div></div>
+    <details class="mt busmore" style="border-left:4px solid ${t.coop_color2 || t.coop_color};padding-left:10px"><summary>Mostrar más del bus</summary>
+      ${t.photos && t.photos.length ? html`<div class="row mt" style="gap:8px;overflow-x:auto;flex-wrap:nowrap">${t.photos.map((u, i) => html`<img src="${u}" alt="Foto ${i + 1} del bus" style="height:120px;border-radius:10px;flex:none">`)}</div>` : html`<p class="small muted">La cooperativa aún no subió fotos de este bus.</p>`}
+      <p class="small mt">${t.chassis_brand || ''} ${t.body_brand || ''} ${t.model || ''} · ${t.floors} piso(s) · ${t.capacity} asientos${t.has_bathroom ? ' · con baño 🚻' : ' · sin baño'}</p>
+      <div>${(t.amenities || []).map((x) => html`<span class="chip gray">${x}</span> `)}</div></details></div>
     <div id="stepBody"></div>`);
   Sel.step === 1 ? drawStep1(max) : drawStep2();
 }
 function addMin(s, m) { const d = new Date(s.replace(' ', 'T') + 'Z'); d.setUTCMinutes(d.getUTCMinutes() + m); return d.toISOString().slice(0, 19).replace('T', ' '); }
 function drawStep1(max) {
-  paint($('#stepBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start" id="gridSel"><div class="card center"><h3>Elige tus asientos (máx. ${max})</h3><div id="seatArea">${seatMapHtml(Sel.all, new Set(Sel.seats.keys()))}</div></div>
+  paint($('#stepBody'), html`<div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start" id="gridSel"><div class="card center"><h3>Elige tus asientos (máx. ${max})</h3><div id="seatArea">${seatMapHtml(Sel.all, new Set(Sel.seats.keys()), Sel.bath)}</div></div>
     <div class="card" id="sumBox"></div></div>`);
   if (window.innerWidth < 900) $('#gridSel').style.gridTemplateColumns = '1fr';
   drawSummary();
@@ -110,8 +118,8 @@ function drawStep2() {
       <div class="frm"><div><label>Cédula</label><input name="cedula_${s.id}" inputmode="numeric" maxlength="10" required pattern="\\d{10}" value="${i === 0 && u.cedula ? u.cedula : ''}"></div>
       <div><label>Nombres</label><input name="nombres_${s.id}" required value="${i === 0 ? u.nombres : ''}"></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required value="${i === 0 ? u.apellidos : ''}"></div>
       <div><label>Correo (envío del boleto)</label><input type="email" name="email_${s.id}" required value="${u.email}"></div><div><label>Celular</label><input name="phone_${s.id}" value="${i === 0 && u.phone ? u.phone : ''}"></div>
-      <div><label>Categoría</label><select name="category_${s.id}">${Object.entries(CAT).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></div></div>
-      <div class="small muted">Si eliges una categoría con descuento, deberás presentar tu cédula al abordar.</div></div>`)}</div>
+      ${paxCatFields(s.id)}</div>
+      <div class="small muted">El descuento de ley (menor de edad, tercera edad o discapacidad) se calcula solo con estos datos. Presenta tu cédula o carné al abordar.</div></div>`)}</div>
     <div class="card"><h3>Resumen</h3><table>${list.map((s) => html`<tr><td>Asiento ${s.label}</td><td class="right">${money(s.price_cents)}</td></tr>`)}</table>
     <div class="alert warn mt">Tendrás <b>${App.cfg.reserve_minutes} minutos</b> para completar el pago o subir tu comprobante. Luego los asientos se liberan.</div>
     <label><input type="checkbox" required> Acepto los <a href="#/terms" target="_blank">términos</a> y la <a href="#/privacy" target="_blank">política de privacidad</a></label>
@@ -120,7 +128,7 @@ function drawStep2() {
 }
 App.A.toStep1 = () => { Sel.step = 1; drawTrip(); };
 App.A.createOrder = async (f) => {
-  const o = formObj(f), passengers = [...Sel.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], email: o['email_' + id], phone: o['phone_' + id], category: o['category_' + id] }));
+  const o = formObj(f), passengers = [...Sel.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], email: o['email_' + id], phone: o['phone_' + id], ...paxCatData(o, id) }));
   const btn = $('button:not([type])', f);
   await guard(btn, async () => { const r = await api('/orders', { method: 'POST', body: { tripId: Sel.tripId, from: Sel.from, to: Sel.to, passengers } }); Sel = null; go('/checkout/' + r.id); });
 };

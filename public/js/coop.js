@@ -1,6 +1,6 @@
 /* Cooperativa: panel, viajes, hojas de ruta, frecuencias, flota, plantillas, personal, configuración, reportes y auditoría */
 'use strict';
-const CO = ['COOP_ADMIN', 'AUDITOR'];
+const CO = ['COOP_ADMIN'];
 const canWrite = () => App.user.role === 'COOP_ADMIN';
 
 /* ---------- CRUD genérico basado en definición de campos ---------- */
@@ -9,22 +9,27 @@ function fieldHtml(f, v) {
   const val = v == null ? (f.def ?? '') : v, req = f.required ? raw('required') : '', cls = f.full ? 'full' : '';
   let input;
   if (f.type === 'select') input = html`<select name="${f.name}" ${req}>${f.empty ? html`<option value="">${f.empty}</option>` : ''}${(f.options || []).map((o) => html`<option value="${o[0]}" ${String(o[0]) === String(val) ? raw('selected') : ''}>${o[1]}</option>`)}</select>`;
+  else if (f.type === 'checks') { // varias opciones marcables (p. ej. los buses de un grupo)
+    const on = (Array.isArray(val) ? val : []).map(String);
+    input = html`<div class="row" style="flex-wrap:wrap;gap:6px 18px">${(f.options || []).length ? f.options.map((o) => html`<label style="font-weight:400"><input type="checkbox" name="${f.name}" value="${o[0]}" ${on.includes(String(o[0])) ? raw('checked') : ''}> ${o[1]}</label>`) : html`<span class="small muted">${f.none || 'Sin opciones'}</span>`}</div>`;
+  }
   else if (f.type === 'checkbox') return html`<div class="${cls}"><label><input type="checkbox" name="${f.name}" ${val === 1 || val === true || val === '1' ? raw('checked') : ''}> ${f.label}</label></div>`;
   else if (f.type === 'textarea') input = html`<textarea name="${f.name}" rows="3" ${req}>${val}</textarea>`;
-  else input = html`<input name="${f.name}" type="${f.type || 'text'}" value="${val}" ${f.step ? raw(`step="${f.step}"`) : ''} ${f.min != null ? raw(`min="${f.min}"`) : ''} ${f.max != null ? raw(`max="${f.max}"`) : ''} ${f.maxlength ? raw(`maxlength="${f.maxlength}"`) : ''} ${f.ph ? raw(`placeholder="${esc(f.ph)}"`) : ''} ${req}>`;
+  else input = html`<input name="${f.name}" type="${f.type || 'text'}" value="${val}" ${f.step ? raw(`step="${f.step}"`) : ''} ${f.min != null ? raw(`min="${f.min}"`) : ''} ${f.max != null ? raw(`max="${f.max}"`) : ''} ${f.maxlength ? raw(`maxlength="${f.maxlength}"`) : ''} ${f.ph ? raw(`placeholder="${esc(f.ph)}"`) : ''} ${f.pattern ? raw(`pattern="${esc(f.pattern)}" inputmode="numeric"`) : ''} ${f.title ? raw(`title="${esc(f.title)}"`) : ''} ${req}>`;
   return html`<div class="${cls}"><label>${f.label}</label>${input}${f.hint ? html`<div class="small muted">${f.hint}</div>` : ''}</div>`;
 }
 async function crudRender(box, spec) {
   CR[spec.key] = spec;
   if (spec.load) spec.ctx = await spec.load();
   spec.rows = await api(spec.url);
-  const w = canWrite() && spec.write !== false;
-  paint(box, html`<div class="card">${spec.title ? html`<div class="row spread mb"><h2 style="margin:0">${spec.title}</h2>${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
+  const w = (spec.canWrite ? spec.canWrite() : canWrite()) && spec.write !== false;
+  // El botón «+ Nuevo» se muestra aunque la tabla no tenga título (Cooperativas, Flota y Personal no lo tienen)
+  paint(box, html`<div class="card">${spec.title || w ? html`<div class="row spread mb">${spec.title ? html`<h2 style="margin:0">${spec.title}</h2>` : html`<span></span>`}${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
     ${spec.rows.length ? tbl([...spec.cols.map((c) => c[0]), ''], spec.rows.map((r) => html`<tr>${spec.cols.map((c) => html`<td>${c[1](r, spec.ctx)}</td>`)}<td class="right nowrap">${spec.extra ? spec.extra(r) : ''}${w ? html`<button class="btn sm sec" data-act="crEdit" data-k="${spec.key}" data-id="${r.id}">Editar</button> ${spec.del === false ? '' : html`<button class="btn sm err" data-act="crDel" data-k="${spec.key}" data-id="${r.id}">✕</button>`}` : ''}</td></tr>`)) : empty(spec.emptyMsg || 'Sin registros todavía.')}</div>`);
 }
 function crudForm(k, id) {
   const s = CR[k], row = id ? s.rows.find((r) => String(r.id) === String(id)) : null, fields = typeof s.fields === 'function' ? s.fields(s.ctx, row) : s.fields;
-  modal((row ? 'Editar ' : 'Nuevo ') + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
+  modal(row ? 'Editar ' + (s.single || 'registro') : s.newLabel || 'Nuevo ' + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
 }
 App.A.crNew = (el) => crudForm(el.dataset.k);
 App.A.crEdit = (el) => crudForm(el.dataset.k, el.dataset.id);
@@ -32,7 +37,8 @@ App.A.crSave = async (f) => {
   const s = CR[f.dataset.k], id = f.dataset.id, fields = typeof s.fields === 'function' ? s.fields(s.ctx, null) : s.fields, o = formObj(f), body = {};
   for (const fl of fields) {
     const v = o[fl.name];
-    if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
+    if (fl.type === 'checks') body[fl.name] = [...f.querySelectorAll(`input[name="${fl.name}"]:checked`)].map((x) => Number(x.value));
+    else if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
     else if (fl.type === 'number') body[fl.name] = v === '' || v == null ? null : (fl.cents ? Math.round(parseFloat(v) * 100) : Number(v));
     else if (fl.num) body[fl.name] = v === '' ? null : Number(v);
     else if (v !== undefined) body[fl.name] = v;
@@ -40,8 +46,10 @@ App.A.crSave = async (f) => {
   if (s.transform) s.transform(body);
   await guard($('button', f), async () => {
     const r = await api(id ? `${s.url}/${id}` : s.url, { method: id ? 'PUT' : 'POST', body });
+    if (s.after) await s.after(r, body, id); // pasos extra después de guardar (p. ej. buses del grupo)
     closeModal(); toast('Guardado', 'ok');
-    if (r && r.temp_password) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`);
+    const temp = r && (r.temp_password || r.admin_temp_password); // admin_temp_password: administrador inicial de una cooperativa nueva
+    if (temp) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${temp}</div>`);
     await crudRender($('#crud_' + s.key) || view(), s);
     if (s.onSaved) s.onSaved();
   });
@@ -69,11 +77,12 @@ route('/coop/trips', async (p, q) => {
   window.__trips = trips;
 }, CO);
 App.A.coopDate = (el) => go('/coop/trips?date=' + el.value);
-async function staffLists() { const u = await api('/coop/users'); return { drivers: u.filter((x) => x.role === 'DRIVER' && x.active), assistants: u.filter((x) => x.role === 'ASSISTANT' && x.active), buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
+// HU-51: un solo rol Bus; cualquiera del personal Bus puede ir como chofer o como acompañante
+async function staffLists() { const u = await api('/coop/users'), crew = u.filter((x) => x.role === 'BUS' && x.active); return { drivers: crew, assistants: crew, buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
 App.A.tripEdit = async (el) => {
   const t = window.__trips.find((x) => String(x.id) === el.dataset.id), L = await staffLists();
   modal('Asignar viaje ' + ftime(t.depart_at), html`<form data-submit="tripSave" data-id="${t.id}"><div class="frm"><div><label>Bus</label><select name="bus_id">${opts(L.buses, t.bus_id, (b) => b.id, (b) => `${b.number} · ${b.plate}`)}</select></div><div><label>Chofer</label><select name="driver_id"><option value="">—</option>${opts(L.drivers, t.driver_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div>
-    <div><label>Ayudante</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
+    <div><label>Acompañante (opcional)</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
 };
 App.A.tripSave = (f) => guard($('button', f), async () => { const o = formObj(f); await api('/coop/trips/' + f.dataset.id, { method: 'PUT', body: { bus_id: +o.bus_id, driver_id: o.driver_id ? +o.driver_id : null, assistant_id: o.assistant_id ? +o.assistant_id : null, platform: o.platform } }); closeModal(); toast('Guardado', 'ok'); dispatch(); });
 App.A.tripCancel = async (el) => { const r = await promptBox('Cancelar viaje', 'Motivo (se notificará a los pasajeros)', { area: true, okLabel: 'Cancelar viaje' }); if (!r) return; try { const x = await api(`/coop/trips/${el.dataset.id}/cancel`, { method: 'POST', body: { reason: r } }); toast(`Viaje cancelado. ${x.orders} órdenes afectadas, ${x.refunds_pending} con devolución pendiente.`, 'ok'); dispatch(); } catch (e) { toast(e.message, 'err'); } };
@@ -135,19 +144,32 @@ App.A.shDelete = async (el) => { if (!(await confirmBox('Eliminar borrador', '¿
 
 /* ---------- Frecuencias y tarifas ---------- */
 let FQ = null;
-route('/coop/frequencies', async () => {
-  const [list, terms] = await Promise.all([api('/coop/frequencies'), api('/coop/terminals')]);
-  FQ = { list, terms };
-  paint(view(), html`<div class="row spread"><h1>Frecuencias y tarifas</h1>${canWrite() ? html`<button class="btn" data-act="fqNew">+ Nueva frecuencia</button>` : ''}</div>
-    <div class="card">${list.length ? tbl(['Salida', 'Ruta', 'Paradas', 'Duración', 'Días', 'Tarifa completa', 'Resolución ANT', 'Estado', ''], list.map((f) => { const full = f.fares.find((x) => x.from_ord === 0 && x.to_ord === f.stops.length - 1); return html`<tr><td><b>${f.depart_time}</b></td><td>${f.origin} → ${f.dest}</td><td>${f.stops.map((s) => s.city).join(' · ')}</td><td>${dur(f.duration_min)}</td><td class="small">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d, i) => (f.days[i] === '1' ? d : '·')).join(' ')}</td><td>${full ? money(full.price_cents) : '—'}</td><td class="small">${f.resolution_number || '—'}</td><td>${f.active ? chip('ACTIVO') : chip('BAJA')}</td><td class="right nowrap">${canWrite() ? html`<button class="btn sm sec" data-act="fqEdit" data-id="${f.id}">Editar</button> <button class="btn sm err" data-act="fqDel" data-id="${f.id}">✕</button>` : ''}</td></tr>`; })) : empty('Define tu primera frecuencia (ruta, horario y tarifas).', '🛣️')}</div>`);
+/* ---------- Rutas destacadas (HU-40) ---------- */
+route('/coop/featured', async () => {
+  const [st, list] = await Promise.all([api('/coop/featured-routes'), api('/coop/frequencies')]);
+  const on = new Set(st.items), full = st.used >= st.limit;
+  const vig = (st.purchases || []).filter((p) => p.state === 'VIGENTE'), hasta = vig.length ? vig.map((p) => p.ends_on).sort()[0] : null;
+  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. Los espacios se compran al Administrador de la plataforma; marca con la estrella las rutas que quieres destacar.</p>
+    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} espacios usados</b>${full && st.limit ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
+    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa no tiene espacios vigentes. Cómpralos al Administrador de la plataforma.</div>` : html`<p class="small muted">Espacios vigentes: ${vig.map((p) => `${p.slots} hasta el ${fdate(p.ends_on)}`).join(' · ')}${hasta ? '. Al vencer, se quitan las rutas que excedan el cupo.' : ''}</p>`}
+    ${list.filter((f) => f.active).map((f) => { const is = on.has(f.id), off = (!is && full) || !canWrite(); return html`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><button class="btn ghost sm" style="font-size:1.35rem;line-height:1;padding:2px 8px;color:${is ? '#E0A800' : 'var(--muted)'}" data-act="featToggle" data-id="${f.id}" data-on="${is ? 1 : 0}" ${off ? raw('disabled') : ''} aria-pressed="${is ? 'true' : 'false'}" title="${is ? 'Quitar de destacadas' : off && canWrite() ? 'Sin espacios libres' : 'Destacar esta ruta'}">${is ? '★' : '☆'}</button><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></div>`; })}</div>`);
 }, CO);
+App.A.featToggle = async (el) => { const add = el.dataset.on !== '1'; try { await api(add ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: add ? 'POST' : 'DELETE', body: add ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
+route('/coop/frequencies', async () => {
+  const [list, terms, groups] = await Promise.all([api('/coop/frequencies'), api('/coop/terminals'), api('/coop/bus-groups')]);
+  FQ = { list, terms, groups };
+  paint(view(), html`<div class="row spread"><h1>Frecuencias y tarifas</h1>${canWrite() ? html`<button class="btn" data-act="fqNew">+ Nueva frecuencia</button>` : ''}</div>
+    <div class="card">${list.length ? tbl(['Salida', 'Grupo', 'Ruta', 'Paradas', 'Duración', 'Días', 'Tarifa completa', 'Resolución ANT', 'Estado', ''], list.map((f) => { const full = f.fares.find((x) => x.from_ord === 0 && x.to_ord === f.stops.length - 1); return html`<tr><td><b>${f.depart_time}</b></td><td class="small">${(FQ.groups.find((g) => g.id === f.group_id) || {}).name || '—'}</td><td>${f.origin} → ${f.dest}</td><td>${f.stops.map((s, i) => (i && i < f.stops.length - 1 && s.days !== '1111111' ? `${s.city} (${DOW1.filter((d, k) => s.days[k] === '1').join('')})` : s.city)).join(' · ')}</td><td>${dur(f.duration_min)}</td><td class="small">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d, i) => (f.days[i] === '1' ? d : '·')).join(' ')}</td><td>${full ? money(full.price_cents) : '—'}</td><td class="small">${f.resolution_number || '—'}</td><td>${f.active ? chip('ACTIVO') : chip('BAJA')}</td><td class="right nowrap">${canWrite() ? html`<button class="btn sm sec" data-act="fqEdit" data-id="${f.id}">Editar</button> <button class="btn sm err" data-act="fqDel" data-id="${f.id}">✕</button>` : ''}</td></tr>`; })) : empty('Define tu primera frecuencia (ruta, horario y tarifas).', '🛣️')}</div>`);
+}, CO);
+const DOW1 = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const termOpts = () => FQ.terms.map((t) => [t.id, `${t.city} · ${t.name}`]);
 App.A.fqNew = () => fqOpen(null);
 App.A.fqEdit = (el) => fqOpen(FQ.list.find((f) => String(f.id) === el.dataset.id));
 function fqOpen(f) {
-  FQ.cur = f ? { id: f.id, stops: f.stops.map((s) => ({ terminal_id: s.terminal_id, minutes: s.minutes, km: s.km })), fares: Object.fromEntries(f.fares.map((x) => [x.from_ord + '-' + x.to_ord, x.price_cents])) } : { id: null, stops: [{ terminal_id: FQ.terms[0].id, minutes: 0, km: 0 }, { terminal_id: FQ.terms[1].id, minutes: 240, km: 200 }], fares: {} };
+  FQ.cur = f ? { id: f.id, stops: f.stops.map((s) => ({ terminal_id: s.terminal_id, minutes: s.minutes, km: s.km, days: s.days || '1111111' })), fares: Object.fromEntries(f.fares.map((x) => [x.from_ord + '-' + x.to_ord, x.price_cents])) } : { id: null, stops: [{ terminal_id: FQ.terms[0].id, minutes: 0, km: 0 }, { terminal_id: FQ.terms[1].id, minutes: 240, km: 200 }], fares: {} };
   modal(f ? 'Editar frecuencia' : 'Nueva frecuencia', html`<form data-submit="fqSave"><div class="frm"><div><label>Hora de salida</label><input type="time" name="depart_time" value="${f ? f.depart_time : '07:00'}" required></div><div><label>Duración total (min)</label><input type="number" name="duration_min" min="15" value="${f ? f.duration_min : 240}" required data-change="fqDur"></div>
-    <div><label>N.º de resolución ANT</label><input name="resolution_number" value="${f ? f.resolution_number || '' : ''}"></div><div><label>Fecha de resolución</label><input type="date" name="resolution_date" value="${f ? f.resolution_date || '' : ''}"></div></div>
+    <div><label>Grupo de buses</label><select name="group_id" required><option value="">— elige un grupo —</option>${opts(FQ.groups, f ? f.group_id : '')}</select></div>
+    <div><label>N.º de resolución ANT</label><input name="resolution_number" value="${f ? f.resolution_number || '' : ''}" required minlength="5" placeholder="ANT-2026-0451"></div><div><label>Fecha de resolución</label><input type="date" name="resolution_date" value="${f ? f.resolution_date || '' : ''}"></div></div>
     <label class="mt">Días de operación</label><div class="row">${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d, i) => html`<label class="chip" style="cursor:pointer"><input type="checkbox" name="d${i}" ${(!f || f.days[i] === '1') ? raw('checked') : ''}> ${d}</label>`)}</div>
     <label class="mt"><input type="checkbox" name="active" ${(!f || f.active) ? raw('checked') : ''}> Frecuencia activa</label>
     <h3 class="mt">Paradas (primera = origen, última = destino)</h3><div id="fqStops"></div><button type="button" class="btn sm sec" data-act="fqAddStop">+ Agregar parada intermedia</button>
@@ -158,9 +180,10 @@ function fqOpen(f) {
 function fqStops() {
   const S = FQ.cur.stops;
   paint($('#fqStops'), html`${S.map((s, i) => html`<div class="row mb" style="align-items:end"><div class="grow" style="min-width:200px"><label>${i === 0 ? 'Origen' : i === S.length - 1 ? 'Destino' : 'Parada ' + i}</label><select data-change="fqStopSet" data-i="${i}" data-k="terminal_id">${termOpts().map((o) => html`<option value="${o[0]}" ${o[0] === s.terminal_id ? raw('selected') : ''}>${o[1]}</option>`)}</select></div>
-    <div style="width:110px"><label>Minutos</label><input type="number" value="${s.minutes}" ${i === 0 || i === S.length - 1 ? raw('disabled') : ''} data-change="fqStopSet" data-i="${i}" data-k="minutes"></div><div style="width:110px"><label>Km</label><input type="number" value="${s.km}" ${i === 0 ? raw('disabled') : ''} data-change="fqStopSet" data-i="${i}" data-k="km"></div>${i > 0 && i < S.length - 1 ? html`<button type="button" class="btn sm err" data-act="fqDelStop" data-i="${i}">✕</button>` : ''}</div>`)}`);
+    <div style="width:110px"><label>Minutos</label><input type="number" value="${s.minutes}" ${i === 0 || i === S.length - 1 ? raw('disabled') : ''} data-change="fqStopSet" data-i="${i}" data-k="minutes"></div><div style="width:110px"><label>Km</label><input type="number" value="${s.km}" ${i === 0 ? raw('disabled') : ''} data-change="fqStopSet" data-i="${i}" data-k="km"></div>${i > 0 && i < S.length - 1 ? html`<div><label>Se detiene</label><div class="row" style="gap:2px">${DOW1.map((d, k) => html`<label class="chip" style="padding:4px 6px;cursor:pointer" title="${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][k]}"><input type="checkbox" data-change="fqStopDay" data-i="${i}" data-k="${k}" ${(s.days || '1111111')[k] === '1' ? raw('checked') : ''}>${d}</label>`)}</div></div><button type="button" class="btn sm err" data-act="fqDelStop" data-i="${i}">✕</button>` : ''}</div>`)}`);
 }
 App.A.fqStopSet = (el) => { const s = FQ.cur.stops[+el.dataset.i]; s[el.dataset.k] = +el.value; if (el.dataset.k === 'terminal_id') return; };
+App.A.fqStopDay = (el) => { const s = FQ.cur.stops[+el.dataset.i], d = (s.days || '1111111').split(''); d[+el.dataset.k] = el.checked ? '1' : '0'; s.days = d.join(''); };
 App.A.fqDur = (el) => { const S = FQ.cur.stops; S[S.length - 1].minutes = +el.value; fqStops(); };
 App.A.fqAddStop = () => { const S = FQ.cur.stops, last = S[S.length - 1], prev = S[S.length - 2]; S.splice(S.length - 1, 0, { terminal_id: FQ.terms[0].id, minutes: Math.round((prev.minutes + last.minutes) / 2), km: Math.round((prev.km + last.km) / 2) }); fqStops(); fqFares(); };
 App.A.fqDelStop = (el) => { FQ.cur.stops.splice(+el.dataset.i, 1); FQ.cur.fares = {}; fqStops(); fqFares(); };
@@ -181,7 +204,7 @@ App.A.fqSave = async (f) => {
   const o = formObj(f), c = FQ.cur, S = c.stops; S[S.length - 1].minutes = +o.duration_min;
   const fares = Object.entries(c.fares).map(([k, v]) => { const [a, b] = k.split('-').map(Number); return { from_ord: a, to_ord: b, price_cents: v }; }).filter((x) => x.price_cents > 0);
   const need = S.length * (S.length - 1) / 2; if (fares.length !== need) return toast(`Completa las ${need} tarifas de la matriz`, 'err');
-  const body = { depart_time: o.depart_time, duration_min: +o.duration_min, resolution_number: o.resolution_number, resolution_date: o.resolution_date || null, days: [0, 1, 2, 3, 4, 5, 6].map((i) => (o['d' + i] ? '1' : '0')).join(''), active: o.active ? 1 : 0, stops: S, fares };
+  const body = { group_id: +o.group_id || null, depart_time: o.depart_time, duration_min: +o.duration_min, resolution_number: o.resolution_number, resolution_date: o.resolution_date || null, days: [0, 1, 2, 3, 4, 5, 6].map((i) => (o['d' + i] ? '1' : '0')).join(''), active: o.active ? 1 : 0, stops: S, fares };
   await guard($('button', f), async () => { await api(c.id ? '/coop/frequencies/' + c.id : '/coop/frequencies', { method: c.id ? 'PUT' : 'POST', body }); closeModal(); toast('Frecuencia guardada', 'ok'); dispatch(); });
 };
 App.A.fqDel = async (el) => { if (!(await confirmBox('Eliminar frecuencia', 'Si tiene viajes, solo se desactivará.', 'Eliminar'))) return; try { const r = await api('/coop/frequencies/' + el.dataset.id, { method: 'DELETE' }); toast(r.deactivated ? 'Desactivada (tiene historial)' : 'Eliminada', 'ok'); dispatch(); } catch (e) { toast(e.message, 'err'); } };
@@ -190,16 +213,22 @@ App.A.fqDel = async (el) => { if (!(await confirmBox('Eliminar frecuencia', 'Si 
 route('/coop/buses', async (p, q) => {
   const tab = q.tab || 'buses';
   paint(view(), html`<h1>Flota</h1><div class="tabs"><a class="${tab === 'buses' ? 'on' : ''}" href="#/coop/buses?tab=buses">Buses</a><a class="${tab === 'groups' ? 'on' : ''}" href="#/coop/buses?tab=groups">Grupos para hoja de ruta</a></div><div id="crud_${tab}"></div>`);
-  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true }] });
+  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', wide: true,
+    load: async () => ({ buses: await api('/coop/buses') }),
+    cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]],
+    fields: (c, row) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true },
+      { name: 'bus_ids', label: 'Buses del grupo', type: 'checks', full: true, none: 'Todavía no hay buses: créalos en la pestaña Buses.', hint: 'Marca los buses que rotan en este grupo. Si un bus está en otro grupo, se mueve a este.',
+        options: c.buses.map((b) => [b.id, `N.º ${b.number} · ${b.plate}${b.group_name && (!row || b.group_id !== row.id) ? ` (ahora en ${b.group_name})` : ''}`]) }],
+    after: (r, body, id) => api(`/coop/bus-groups/${id || r.id}/buses`, { method: 'PUT', body: { bus_ids: body.bus_ids || [] } }) });
   const spec = {
     key: 'buses', title: '', url: '/coop/buses', single: 'bus', newLabel: 'Nuevo bus', wide: true,
     load: async () => ({ groups: await api('/coop/bus-groups'), tpls: await api('/coop/seat-templates') }),
-    cols: [['N.º', (r) => html`<b>${r.number}</b>`], ['Placa', (r) => r.plate], ['Grupo', (r) => r.group_name || '—'], ['Chasis / carrocería', (r) => `${r.chassis_brand || ''} / ${r.body_brand || ''}`], ['Año', (r) => r.year || '—'], ['Asientos', (r) => `${r.capacity} · ${r.floors} piso(s)`], ['Rev. técnica', (r) => r.tech_review_expires || '—'], ['Estado', (r) => chip(r.status)]],
+    cols: [['N.º', (r) => html`<b>${r.number}</b>`], ['Placa', (r) => r.plate], ['Grupo', (r) => r.group_name || '—'], ['Chasis / carrocería', (r) => `${r.chassis_brand || ''} / ${r.body_brand || ''}`], ['Año', (r) => r.year || '—'], ['Asientos', (r) => `${r.capacity} · ${r.floors} piso(s)${r.has_bathroom ? ' · 🚻' : ''}`], ['Rev. técnica', (r) => r.tech_review_expires || '—'], ['Estado', (r) => chip(r.status)]],
     extra: (r) => html`<a class="btn sm" href="#/coop/buses/${r.id}/seats">💺 Asientos</a> `,
     fields: (c) => [{ name: 'number', label: 'N.º de unidad', required: true }, { name: 'plate', label: 'Placa', required: true, ph: 'PBA-1234' }, { name: 'group_id', label: 'Grupo', type: 'select', num: true, required: true, empty: '— elige un grupo —', options: c.groups.map((g) => [g.id, g.name]) },
       { name: 'status', label: 'Estado', type: 'select', options: [['ACTIVO', 'Activo'], ['MANTENIMIENTO', 'Mantenimiento'], ['BAJA', 'De baja']] }, { name: 'chassis_brand', label: 'Marca de chasis', required: true }, { name: 'body_brand', label: 'Marca de carrocería', required: true }, { name: 'model', label: 'Modelo' }, { name: 'year', label: 'Año del modelo', type: 'number', required: true, min: 1990 }, { name: 'color', label: 'Color' },
       { name: 'tech_review_expires', label: 'Vence revisión técnica', type: 'date' }, { name: 'registration_expires', label: 'Vence matrícula', type: 'date' }, { name: 'template_id', label: 'Plantilla de asientos (aplica al guardar)', type: 'select', num: true, empty: '— conservar actuales —', options: c.tpls.map((t) => [t.id, `${t.name} (${t.seats})`]) },
-      { name: 'amenities', label: 'Servicios (separados por coma)', full: true, ph: 'Aire acondicionado, WiFi, Baño' }],
+      { name: 'has_bathroom', label: 'Tiene baño', type: 'checkbox' }, { name: 'amenities', label: 'Servicios (separados por coma)', full: true, ph: 'Aire acondicionado, WiFi' }],
     transform: (b) => { b.amenities = String(b.amenities || '').split(',').map((x) => x.trim()).filter(Boolean); },
   };
   const orig = crudForm; void orig;
@@ -207,29 +236,55 @@ route('/coop/buses', async (p, q) => {
   spec.rows.forEach((r) => { r.amenities = (r.amenities || []).join(', '); });
 }, CO);
 route('/coop/buses/:id/seats', async (p) => {
-  const [seats, types, buses] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/seat-types'), api('/coop/buses')]);
+  const [seats, buses, photos] = await Promise.all([api(`/coop/buses/${p.id}/seats`), api('/coop/buses'), api(`/coop/buses/${p.id}/photos`)]);
   const bus = buses.find((b) => String(b.id) === p.id);
-  BE = { id: p.id, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col })), types, tool: 'type', typeId: types[0].id };
-  paint(view(), html`<a href="#/coop/buses" class="small">◀ Flota</a><div class="row spread"><h1>Asientos del bus ${bus ? bus.number : ''}</h1>${canWrite() ? html`<button class="btn ok" data-act="beSave">Guardar cambios</button>` : ''}</div>
-    <div class="card"><p class="muted small">Elige una herramienta y toca los asientos del mapa. Los asientos con boletos vendidos no se eliminan: se marcan como no vendibles.</p>
-    <div class="row mb"><label><input type="radio" name="tool" value="type" checked data-change="beTool"> Asignar tipo:</label><select id="beType" data-change="beType" style="width:auto">${opts(types, types[0].id)}</select><label><input type="radio" name="tool" value="block" data-change="beTool"> Bloquear / habilitar</label><label><input type="radio" name="tool" value="label" data-change="beTool"> Cambiar número</label></div><div class="center" id="beMap"></div></div>`);
-  beDraw();
+  BE = { id: p.id, bath: bus && bus.has_bathroom, seats: seats.map((s) => ({ ...s, f: s.floor, r: s.row, c: s.col, kind: s.kind || (s.sellable ? 'NORMAL' : 'BLOQUEADO') })), photos, hint: null };
+  paint(view(), html`<a href="#/coop/buses" class="small">◀ Flota</a><div class="row spread"><h1>Asientos del bus ${bus ? bus.number : ''}</h1>${canWrite() ? html`<button class="btn ok" data-act="beSave">Guardar asientos</button>` : ''}</div>
+    <div class="card"><p class="muted small">Toca un asiento para cambiar su tipo: Normal → VIP → Discapacidad → Bloqueado → Normal. Los asientos 1 y 2 son del chofer y el copiloto. Si el bus ya tiene boletos vendidos puedes cambiar el tipo, pero no agregar ni quitar asientos.</p>
+    <div id="beCount" class="small mb"></div><div id="beHint"></div><div class="center" id="beMap"></div></div>
+    <div class="card" id="bePhotos"></div>`);
+  beDraw(); bePhotos();
 }, CO);
 let BE = null;
+const KIND_NEXT = { NORMAL: 'VIP', VIP: 'DISCAPACIDAD', DISCAPACIDAD: 'BLOQUEADO', BLOQUEADO: 'NORMAL' };
+const KIND_LBL = { NORMAL: 'Normal', VIP: 'VIP', DISCAPACIDAD: 'Discap.', BLOQUEADO: 'Bloq.', TRIPULACION: 'Tripul.' };
 function beDraw() {
-  const floors = [...new Set(BE.seats.map((s) => s.f))].sort();
-  paint($('#beMap'), html`<div class="bus"><div class="wheel">🛞 Frente</div>${floors.map((f) => { const list = BE.seats.filter((s) => s.f === f), maxCol = Math.max(...list.map((s) => s.c)); return html`<div>${floors.length > 1 ? html`<div class="small muted center mb">Piso ${f}</div>` : ''}<div class="deck" style="grid-template-columns:repeat(${maxCol},46px)">${list.map((s) => { const ty = BE.types.find((t) => t.id === s.seat_type_id); return html`<button class="seat ${/vip/i.test(ty ? ty.name : '') ? 'vip' : ''} ${s.sellable ? '' : 'bloqueado'}" style="grid-row:${s.r};grid-column:${s.c};width:46px;height:46px" data-act="beSeat" data-l="${s.label}" title="${ty ? ty.name : ''}">${s.label}<div style="font-size:.55rem;font-weight:400">${ty ? ty.name.slice(0, 5) : ''}</div></button>`; })}</div></div>`; })}</div>`);
+  const n = (k) => BE.seats.filter((s) => s.kind === k).length;
+  paint($('#beCount'), html`<b>Normales ${n('NORMAL')}</b> · VIP ${n('VIP')} · Discapacidad ${n('DISCAPACIDAD')} · Bloqueados ${n('BLOQUEADO')}`);
+  paint($('#beHint'), BE.hint ? html`<div class="alert info row spread"><span>Afinidad VIP: el asiento ${BE.hint} está junto al que marcaste.</span><button class="btn sm" data-act="beHintOk">Marcar también el asiento ${BE.hint}</button></div>` : '');
+  const map = BE.seats.map((s) => ({ id: s.label, label: s.label, floor: s.f, row: s.r, col: s.c, type: KIND_LBL[s.kind], kind: s.kind, status: s.kind === 'BLOQUEADO' ? 'bloqueado-ed' : 'libre' }));
+  paint($('#beMap'), seatMapHtml(map, new Set(), BE.bath));
+  $$('#beMap .seat').forEach((b) => { b.disabled = false; b.dataset.act = 'beSeat'; b.dataset.l = b.dataset.id; if (b.classList.contains('bloqueado-ed')) b.classList.add('bloqueado'); });
 }
-App.A.beTool = (el) => { BE.tool = el.value; };
-App.A.beType = (el) => { BE.typeId = +el.value; };
+/** Asiento pareja en la misma fila y del mismo lado del pasillo (afinidad horizontal) */
+function bePartner(s) {
+  const row = BE.seats.filter((x) => x.f === s.f && x.r === s.r), cols = [...new Set(BE.seats.filter((x) => x.f === s.f).map((x) => x.c))].sort((a, b) => a - b);
+  const gap = cols.find((c, i) => i && c - cols[i - 1] > 1); // primera columna después del pasillo
+  const side = (c) => (gap && c >= gap ? 1 : 0);
+  return row.find((x) => x !== s && side(x.c) === side(s.c) && Math.abs(x.c - s.c) === 1);
+}
 App.A.beSeat = (el) => {
   if (!canWrite()) return;
-  const s = BE.seats.find((x) => x.label === el.dataset.l);
-  if (BE.tool === 'type') s.seat_type_id = BE.typeId; else if (BE.tool === 'block') s.sellable = s.sellable ? 0 : 1;
-  else { const v = prompt('Nuevo número/etiqueta del asiento', s.label); if (v && !BE.seats.some((x) => x.label === v.trim())) s.label = v.trim(); }
+  const s = BE.seats.find((x) => x.label === el.dataset.l); if (!s || s.kind === 'TRIPULACION') return;
+  s.kind = KIND_NEXT[s.kind] || 'NORMAL';
+  const pair = s.kind === 'VIP' ? bePartner(s) : null;
+  BE.hint = pair && pair.kind !== 'VIP' ? pair.label : null;
   beDraw();
 };
-App.A.beSave = (el) => guard(el, async () => { await api(`/coop/buses/${BE.id}/seats`, { method: 'PUT', body: { seats: BE.seats.map((s) => ({ f: s.f, r: s.r, c: s.c, label: s.label, seat_type_id: s.seat_type_id, sellable: s.sellable })) } }); toast('Asientos actualizados', 'ok'); });
+/* Galería del bus (HU-38): hasta 6 fotos; se muestran en «Mostrar más» de la compra */
+function bePhotos() {
+  paint($('#bePhotos'), html`<div class="row spread"><h3 style="margin:0">Fotos del bus (${BE.photos.length}/6)</h3>${canWrite() && BE.photos.length < 6 ? html`<div class="row"><input type="file" id="busPhotos" accept="image/png,image/jpeg,image/webp" multiple style="max-width:300px"><button class="btn sm" data-act="bePhotoUp">Subir fotos</button></div>` : ''}</div>
+    <div class="row mt" style="flex-wrap:wrap;gap:10px">${BE.photos.length ? BE.photos.map((f, i) => html`<div style="position:relative"><img src="${f.url}" alt="Foto ${i + 1} del bus" style="width:150px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line)">${i === 0 ? html`<span class="chip ok" style="position:absolute;left:6px;top:6px">Portada</span>` : ''}${canWrite() ? html`<button class="iconbtn" style="position:absolute;right:2px;top:2px;background:#fff" data-act="bePhotoDel" data-id="${f.id}" aria-label="Quitar foto">✕</button>` : ''}</div>`) : html`<span class="muted small">Sin fotos. La primera que subas será la portada.</span>`}</div>`);
+}
+App.A.bePhotoUp = (el) => guard(el, async () => {
+  const inp = $('#busPhotos'); if (!inp.files.length) return toast('Elige al menos una imagen', 'err');
+  if (inp.files.length + BE.photos.length > 6) return toast('Máximo 6 fotos por bus', 'err');
+  const fd = new FormData(); [...inp.files].forEach((f) => fd.append('photos', f));
+  BE.photos = await api(`/coop/buses/${BE.id}/photos`, { method: 'POST', form: fd }); bePhotos(); toast('Fotos subidas', 'ok');
+});
+App.A.bePhotoDel = async (el) => { if (!(await confirmBox('Quitar foto', 'La foto dejará de verse en la compra.', 'Quitar'))) return; try { await api(`/coop/buses/${BE.id}/photos/${el.dataset.id}`, { method: 'DELETE' }); BE.photos = await api(`/coop/buses/${BE.id}/photos`); bePhotos(); } catch (e) { toast(e.message, 'err'); } };
+App.A.beHintOk = () => { const s = BE.seats.find((x) => x.label === BE.hint); if (s) s.kind = 'VIP'; BE.hint = null; beDraw(); };
+App.A.beSave = (el) => guard(el, async () => { try { await api(`/coop/buses/${BE.id}/seats`, { method: 'PUT', body: { seats: BE.seats.map((s) => ({ f: s.f, r: s.r, c: s.c, label: s.label, seat_type_id: s.seat_type_id, type_name: s.type_name, kind: s.kind })) } }); toast('Asientos guardados', 'ok'); } catch (e) { toast(e.message, 'err'); } });
 
 /* ---------- Plantillas de asientos ---------- */
 route('/coop/templates', async () => {
@@ -241,16 +296,18 @@ async function tplRender() {
   paint($('#crud_tpl'), html`<div class="card"><div class="row spread mb"><h2 style="margin:0">Plantillas</h2>${canWrite() ? html`<button class="btn sm" data-act="tplNew">+ Nueva plantilla</button>` : ''}</div>${rows.length ? tbl(['Nombre', 'Pisos', 'Asientos', ''], rows.map((t) => html`<tr><td><b>${t.name}</b></td><td>${t.floors}</td><td>${t.seats}</td><td class="right nowrap"><button class="btn sm sec" data-act="tplView" data-id="${t.id}">Ver</button> ${canWrite() ? html`<button class="btn sm err" data-act="tplDel" data-id="${t.id}">✕</button>` : ''}</td></tr>`)) : empty('Sin plantillas.', '💺')}</div>`);
   window.__tpls = rows;
 }
-const layoutSeats = (l) => l.map((s) => ({ id: s.f + '-' + s.label, label: s.label, floor: s.f, row: s.r, col: s.c, type: s.type, status: 'bloqueado', sellable: 1 }));
-App.A.tplView = (el) => { const t = window.__tpls.find((x) => String(x.id) === el.dataset.id); modal(t.name, html`<div class="center">${seatMapHtml(layoutSeats(t.layout).map((s) => ({ ...s, status: 'libre' })))}</div>`, { wide: true }); };
+const layoutSeats = (l) => l.map((s) => ({ id: s.f + '-' + s.label, label: s.label, floor: s.f, row: s.r, col: s.c, type: s.type, kind: s.kind, status: 'bloqueado', sellable: 1 }));
+const crewNote = html`<p class="small muted">Asientos 1 y 2: chofer y copiloto (no se venden).</p>`;
+App.A.tplView = (el) => { const t = window.__tpls.find((x) => String(x.id) === el.dataset.id); modal(t.name, html`<div class="center">${seatMapHtml(layoutSeats(t.layout).map((s) => ({ ...s, status: 'libre' })), new Set(), !!t.has_bathroom)}${crewNote}</div>`, { wide: true }); };
 App.A.tplDel = async (el) => { if (!(await confirmBox('Eliminar plantilla', 'Los buses ya creados conservan sus asientos.', 'Eliminar'))) return; try { await api('/coop/seat-templates/' + el.dataset.id, { method: 'DELETE' }); tplRender(); } catch (e) { toast(e.message, 'err'); } };
-App.A.tplNew = () => modal('Nueva plantilla', html`<form data-submit="tplGen"><div class="frm"><div class="full"><label>Nombre</label><input name="name" required placeholder="Doble piso 56"></div><div><label>Pisos</label><select name="floors"><option>1</option><option>2</option></select></div><div><label>Filas por piso</label><input type="number" name="rows" value="10" min="1" max="20"></div><div><label>Asientos por fila</label><select name="cols"><option>3</option><option selected>4</option><option>5</option></select></div><div><label>Asientos a la izquierda del pasillo</label><input type="number" name="aisle" value="2" min="1" max="4"></div><div><label>Filas VIP al frente (piso 1)</label><input type="number" name="vip_rows" value="2" min="0"></div></div><button class="btn mt">Generar vista previa</button></form><div id="tplPrev"></div>`, { wide: true });
+App.A.tplNew = () => modal('Nueva plantilla', html`<form data-submit="tplGen"><div class="frm"><div class="full"><label>Nombre</label><input name="name" required placeholder="Doble piso 56"></div><div><label>Pisos</label><select name="floors"><option>1</option><option>2</option></select></div><div><label>Total de asientos por piso</label><input type="number" name="total_seats" value="40" min="10" max="70" required></div><div><label>Asientos por fila</label><select name="cols"><option>3</option><option selected>4</option><option>5</option></select></div><div><label>Asientos a la izquierda del pasillo</label><input type="number" name="aisle" value="2" min="1" max="4"></div><div><label>Filas VIP al frente (piso 1)</label><input type="number" name="vip_rows" value="2" min="0"></div><div><label><input type="checkbox" name="has_bathroom" value="1" style="width:auto"> Tiene baño (quita los 2 últimos asientos)</label></div></div><button class="btn mt">Generar vista previa</button></form><div id="tplPrev"></div>`, { wide: true });
 App.A.tplGen = async (f) => {
-  const o = formObj(f), r = await api('/coop/seat-templates/generate', { method: 'POST', body: { floors: +o.floors, rows: +o.rows, cols: +o.cols, aisle: +o.aisle, vip_rows: +o.vip_rows } });
-  window.__tplNew = { name: o.name, layout: r.layout };
-  paint($('#tplPrev'), html`<div class="center mt">${seatMapHtml(layoutSeats(r.layout).map((s) => ({ ...s, status: 'libre' })))}<p>${r.layout.length} asientos</p><button class="btn ok" data-act="tplSave">Guardar plantilla</button></div>`);
+  const o = formObj(f), r = await api('/coop/seat-templates/generate', { method: 'POST', body: { floors: +o.floors, total_seats: +o.total_seats, cols: +o.cols, aisle: +o.aisle, vip_rows: +o.vip_rows, has_bathroom: !!o.has_bathroom } });
+  window.__tplNew = { name: o.name, layout: r.layout, has_bathroom: o.has_bathroom ? 1 : 0 };
+  const first = r.layout[0] ? r.layout[0].label : '-', last = r.layout.length ? r.layout[r.layout.length - 1].label : '-';
+  paint($('#tplPrev'), html`<div class="center mt">${seatMapHtml(layoutSeats(r.layout).map((s) => ({ ...s, status: 'libre' })), new Set(), !!o.has_bathroom)}${crewNote}<p><b>${r.layout.length} asientos vendibles</b> (del ${first} al ${last})</p><button class="btn ok" data-act="tplSave">Guardar plantilla</button></div>`);
 };
-App.A.tplSave = (el) => guard(el, async () => { await api('/coop/seat-templates', { method: 'POST', body: { name: window.__tplNew.name, layout: window.__tplNew.layout } }); closeModal(); toast('Plantilla guardada', 'ok'); tplRender(); });
+App.A.tplSave = (el) => guard(el, async () => { await api('/coop/seat-templates', { method: 'POST', body: { name: window.__tplNew.name, layout: window.__tplNew.layout, has_bathroom: window.__tplNew.has_bathroom } }); closeModal(); toast('Plantilla guardada', 'ok'); tplRender(); });
 
 /* ---------- Personal ---------- */
 route('/coop/staff', async () => {
@@ -258,11 +315,11 @@ route('/coop/staff', async () => {
   await crudRender($('#crud_staff'), {
     key: 'staff', title: '', url: '/coop/users', single: 'usuario', newLabel: 'Nuevo usuario', wide: true,
     load: async () => ({ offices: await api('/coop/offices') }),
-    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => ROLE[r.role]], ['Oficina', (r) => r.office || '—'], ['Licencia', (r) => (r.role === 'DRIVER' ? `${r.license || '—'} (${r.license_expires || '—'})` : '—')], ['Anula boletos', (r) => (r.role === 'OFFICE' ? yesno(r.perm_void) : '—')], ['Activo', (r) => yesno(r.active)]],
+    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => roleName(r)], ['Licencia', (r) => (r.role === 'BUS' && r.license ? `${r.license} (${r.license_expires || '—'})` : '—')], ['Activo', (r) => yesno(r.active)]],
     extra: (r) => html`<button class="btn sm sec" data-act="resetPass" data-id="${r.id}">Clave</button> `,
     fields: (c) => [{ name: 'nombres', label: 'Nombres', required: true }, { name: 'apellidos', label: 'Apellidos', required: true }, { name: 'email', label: 'Correo', type: 'email', required: true }, { name: 'cedula', label: 'Cédula', maxlength: 10 }, { name: 'phone', label: 'Celular' },
-      { name: 'role', label: 'Rol', type: 'select', options: [['OFFICE', 'Oficinista'], ['DRIVER', 'Chofer'], ['ASSISTANT', 'Ayudante'], ['COOP_ADMIN', 'Administrador']] }, { name: 'office_id', label: 'Oficina (oficinistas)', type: 'select', num: true, empty: '—', options: c.offices.map((o) => [o.id, o.name]) },
-      { name: 'license', label: 'N.º de licencia (choferes)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'perm_void', label: 'Puede anular boletos', type: 'checkbox' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
+      { name: 'role', label: 'Rol', type: 'select', options: [['BUS', 'Bus'], ['COOP_ADMIN', 'Cooperativa']] },
+      { name: 'license', label: 'N.º de licencia (si conduce)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
   });
 }, CO);
 App.A.resetPass = async (el) => { if (!(await confirmBox('Restablecer contraseña', 'Se generará una contraseña temporal nueva.', 'Restablecer'))) return; try { const r = await api(`/coop/users/${el.dataset.id}/reset-password`, { method: 'POST' }); modal('Contraseña temporal', html`<div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`); } catch (e) { toast(e.message, 'err'); } };
@@ -270,23 +327,25 @@ App.A.resetPass = async (el) => { if (!(await confirmBox('Restablecer contraseñ
 /* ---------- Configuración operativa ---------- */
 route('/coop/setup', async (p, q) => {
   const tab = q.tab || 'offices';
-  paint(view(), html`<h1>Oficinas, bancos y temporadas</h1><div class="tabs">${[['offices', 'Oficinas e impresoras'], ['banks', 'Cuentas bancarias'], ['types', 'Tipos de asiento'], ['seasons', 'Temporadas'], ['profile', 'Perfil y logo']].map(([k, l]) => html`<a class="${tab === k ? 'on' : ''}" href="#/coop/setup?tab=${k}">${l}</a>`)}</div><div id="crud_${tab}"></div>`);
+  paint(view(), html`<h1>Oficinas, bancos y perfil</h1><div class="tabs">${[['offices', 'Oficinas'], ['banks', 'Cuentas bancarias'], ['types', 'Tipos de asiento'], ['profile', 'Perfil y logo']].map(([k, l]) => html`<a class="${tab === k ? 'on' : ''}" href="#/coop/setup?tab=${k}">${l}</a>`)}</div><div id="crud_${tab}"></div>`);
   const box = $('#crud_' + tab);
-  if (tab === 'offices') return crudRender(box, { key: 'offices', title: 'Oficinas', url: '/coop/offices', single: 'oficina', newLabel: 'Nueva oficina', load: async () => ({ terms: await api('/coop/terminals') }), cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Terminal', (r, c) => (c.terms.find((t) => t.id === r.terminal_id) || {}).name || '—'], ['Impresora térmica', (r) => r.printer_width + ' mm'], ['Impresión automática', (r) => yesno(r.auto_print)]], fields: (c) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'terminal_id', label: 'Terminal', type: 'select', num: true, empty: '—', options: c.terms.map((t) => [t.id, `${t.city} · ${t.name}`]) }, { name: 'printer_width', label: 'Ancho de papel', type: 'select', num: true, options: [[80, '80 mm'], [58, '58 mm']] }, { name: 'auto_print', label: 'Abrir impresión al emitir', type: 'checkbox', def: 1 }] });
-  if (tab === 'banks') return crudRender(box, { key: 'banks', title: 'Cuentas bancarias para transferencias', url: '/coop/bank-accounts', single: 'cuenta', newLabel: 'Nueva cuenta', cols: [['Banco', (r) => html`<b>${r.bank}</b>`], ['Tipo', (r) => r.type], ['Número', (r) => html`<span class="mono">${r.number}</span>`], ['Titular', (r) => r.holder], ['RUC / CI', (r) => r.holder_id || '—'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'bank', label: 'Banco', required: true }, { name: 'type', label: 'Tipo', type: 'select', options: [['Ahorros', 'Ahorros'], ['Corriente', 'Corriente']] }, { name: 'number', label: 'N.º de cuenta', required: true }, { name: 'holder', label: 'Titular', required: true }, { name: 'holder_id', label: 'RUC / CI del titular' }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
+  if (tab === 'offices') return crudRender(box, { key: 'offices', title: 'Oficinas', url: '/coop/offices', single: 'oficina', newLabel: 'Nueva oficina', load: async () => ({ terms: await api('/coop/terminals') }), cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Terminal', (r, c) => (c.terms.find((t) => t.id === r.terminal_id) || {}).name || '—']], fields: (c) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'terminal_id', label: 'Terminal', type: 'select', num: true, empty: '—', options: c.terms.map((t) => [t.id, `${t.city} · ${t.name}`]) }] });
+  if (tab === 'banks') return crudRender(box, { key: 'banks', title: 'Cuentas bancarias para transferencias', url: '/coop/bank-accounts', single: 'cuenta', newLabel: 'Nueva cuenta', cols: [['Banco', (r) => html`<b>${r.bank}</b>`], ['Tipo', (r) => r.type], ['Número', (r) => html`<span class="mono">${r.number}</span>`], ['Titular', (r) => r.holder], ['RUC / CI', (r) => r.holder_id || '—'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'bank', label: 'Banco', required: true }, { name: 'type', label: 'Tipo', type: 'select', options: [['Ahorros', 'Ahorros'], ['Corriente', 'Corriente']] }, { name: 'number', label: 'N.º de cuenta', required: true, pattern: '[0-9]{6,20}', title: 'Solo dígitos, de 6 a 20' }, { name: 'holder', label: 'Titular', required: true }, { name: 'holder_id', label: 'RUC / CI del titular' }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
   if (tab === 'types') return crudRender(box, { key: 'types', title: 'Tipos de asiento y recargo', url: '/coop/seat-types', single: 'tipo', newLabel: 'Nuevo tipo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Factor sobre la tarifa', (r) => r.factor_pct + '%'], ['Descripción', (r) => r.description || '—']], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'factor_pct', label: 'Factor (% de la tarifa base)', type: 'number', def: 100, min: 10, max: 500 }, { name: 'description', label: 'Descripción', full: true }] });
-  if (tab === 'seasons') return crudRender(box, { key: 'seasons', title: 'Temporadas (recargo por feriados / vacaciones)', url: '/coop/seasons', single: 'temporada', newLabel: 'Nueva temporada', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Desde', (r) => fdate(r.start_date)], ['Hasta', (r) => fdate(r.end_date)], ['Ajuste', (r) => (r.pct > 0 ? '+' : '') + r.pct + '%'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'pct', label: 'Ajuste %', type: 'number', def: 10 }, { name: 'start_date', label: 'Desde', type: 'date', required: true }, { name: 'end_date', label: 'Hasta', type: 'date', required: true }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
   const pr = await api('/coop/profile');
-  paint(box, html`<div class="card"><form data-submit="saveCoop"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" required></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" maxlength="13"></div><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color de marca</label><input type="color" name="color" value="${pr.color}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>
-    ${canWrite() ? html`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>Logo</h3>${pr.logo ? html`<img src="${pr.logo}" style="height:60px">` : ''}<div class="row"><input type="file" id="coopLogo" accept="image/png,image/jpeg,image/webp" style="max-width:320px"><button class="btn sec" data-act="uploadLogo" data-url="/coop/logo">Subir logo</button></div>` : ''}</div>`);
+  const logoBox = html`<div style="flex:0 0 210px;text-align:center"><label>Logo</label><div class="mt">${coopLogo(pr.logo, pr.short_name || pr.name, pr.color, 150)}</div>${canWrite() ? html`<input type="file" id="coopLogo" accept="image/png,image/jpeg,image/webp" class="mt" style="max-width:210px"><button class="btn sec sm mt" data-act="uploadLogo" data-url="/coop/logo">Subir logo</button>` : ''}<p class="small muted">Se muestra en el panel, en las rutas destacadas y en los boletos.</p></div>`;
+  paint(box, html`<div class="card"><div style="display:flex;flex-wrap:wrap-reverse;gap:20px;align-items:flex-end"><form data-submit="saveCoop" style="flex:1 1 420px;min-width:0"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" readonly title="Solo el Administrador de la plataforma la cambia"></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" readonly title="Solo el Administrador de la plataforma lo cambia"></div><p class="full small muted" style="margin:0">La razón social y el RUC solo los cambia el Administrador de la plataforma.</p><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color principal</label><input type="color" name="color" value="${pr.color}"></div><div><label>Color secundario</label><input type="color" name="secondary_color" value="${pr.secondary_color || '#F2B705'}"></div>
+      <div><label>WhatsApp</label><input name="whatsapp" value="${pr.whatsapp || ''}"></div><div><label>Facebook</label><input name="facebook" value="${pr.facebook || ''}" placeholder="https://facebook.com/..."></div><div><label>Instagram</label><input name="instagram" value="${pr.instagram || ''}"></div><div><label>TikTok</label><input name="tiktok" value="${pr.tiktok || ''}"></div><div><label>Correo de soporte</label><input type="email" name="support_email" value="${pr.support_email || ''}"></div><div><label>Teléfono de soporte</label><input name="support_phone" value="${pr.support_phone || ''}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>${logoBox}</div></div>`);
 }, CO);
 App.A.saveCoop = (f) => guard($('button', f), async () => { await api('/coop/profile', { method: 'PUT', body: formObj(f) }); toast('Perfil actualizado', 'ok'); });
-App.A.uploadLogo = (el) => guard(el, async () => { const inp = $('#coopLogo') || $('#siteLogo'), fd = new FormData(); if (!inp.files[0]) return toast('Elige una imagen', 'err'); fd.append('file', inp.files[0]); await api(el.dataset.url, { method: 'POST', form: fd }); toast('Logo actualizado', 'ok'); dispatch(); });
+App.A.uploadLogo = (el) => guard(el, async () => { const inp = $('#coopLogo') || $('#siteLogo'), fd = new FormData(); if (!inp.files[0]) return toast('Elige una imagen', 'err'); fd.append('file', inp.files[0]); const r = await api(el.dataset.url, { method: 'POST', form: fd });
+  if (el.dataset.url === '/coop/logo' && App.user.coop && r) App.user.coop.logo = r.logo; // el panel lateral muestra el logo nuevo sin volver a ingresar
+  shellKey = ''; toast('Logo actualizado', 'ok'); dispatch(); });
 
 /* ---------- Reportes ---------- */
 route('/coop/reports', async (p, q) => {
   const to = q.to || todayStr(), from = q.from || addD(to, -29), r = await api(`/coop/reports/sales?from=${from}&to=${to}`);
-  paint(view(), html`<div class="row spread"><h1>Reportes de ventas</h1><form class="row" data-submit="repRange"><input type="date" name="from" value="${from}" style="width:auto"><input type="date" name="to" value="${to}" style="width:auto"><button class="btn sm">Aplicar</button><a class="btn sm sec" href="${withToken(`/coop/reports/sales?from=${from}&to=${to}&format=csv` + (App.user.role === 'SUPERADMIN' || App.user.role === 'AUDITOR' ? '&coop_id=' + (localStorage.getItem('rutaec_coop') || '') : ''))}">⬇ CSV</a></form></div>
+  paint(view(), html`<div class="row spread"><h1>Reportes de ventas</h1><form class="row" data-submit="repRange"><input type="date" name="from" value="${from}" style="width:auto"><input type="date" name="to" value="${to}" style="width:auto"><button class="btn sm">Aplicar</button><a class="btn sm sec" href="${withToken(`/coop/reports/sales?from=${from}&to=${to}&format=csv`)}">⬇ CSV</a></form></div>
     <div class="grid g4 mb"><div class="card kpi"><span>Ingresos</span><b>${money(r.totals.revenue)}</b></div><div class="card kpi"><span>Boletos</span><b>${r.totals.tickets}</b></div><div class="card kpi"><span>Descuentos otorgados</span><b>${money(r.totals.discounts)}</b></div><div class="card kpi"><span>Ocupación · No-show</span><b>${r.occupancy == null ? '—' : r.occupancy + '%'}</b><span>${r.no_show} no se presentaron</span></div></div>
     <div class="grid g2"><div class="card"><h3>Por día</h3>${r.by_day.length ? bars(r.by_day.slice(-20), 'day', 'revenue') : empty('Sin datos')}</div><div class="card"><h3>Por ruta</h3>${r.by_route.length ? bars(r.by_route, 'route', 'revenue') : empty('Sin datos')}</div>
     <div class="card"><h3>Por canal</h3>${bars(r.by_channel, 'channel', 'revenue')}<h3 class="mt">Por método de pago</h3>${bars(r.by_method, 'method', 'revenue')}</div><div class="card"><h3>Por oficina</h3>${bars(r.by_office, 'office', 'revenue')}<h3 class="mt">Por categoría de pasajero</h3>${bars(r.by_category, 'category', 'tickets', (x) => x)}</div></div>`);

@@ -8,13 +8,22 @@ const docs = require('../lib/docs');
 const { requireRole, coopId } = require('../lib/auth');
 const { notify, audit } = require('../lib/notify');
 const { generateRotation, findConflicts } = require('../lib/rotation');
-const { imageUpload, saveImage } = require('../lib/upload');
-const { nowLocal, today, addDays, httpError, constraintKind, validCedula, validEmail, validPlate, validRuc, randCode, money, dow } = require('../lib/util');
+const { refreshFeatured, purchases } = require('../lib/featured');
+const { imageUpload, imagesUpload, saveImage } = require('../lib/upload');
+const { nowLocal, today, addDays, httpError, constraintKind, validCedula, validEmail, validPlate, validRuc, randCode, money, dow, phoneOpt, nameReq, opt, validUrl, validName, validAccount, onlyDigits, MSG } = require('../lib/util');
 
-const read = requireRole('COOP_ADMIN', 'AUDITOR');
+const read = requireRole('COOP_ADMIN');
 const write = requireRole('COOP_ADMIN');
 const asJson = (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? []));
 const fkGuard = (fn) => (req, res, next) => { try { fn(req, res, next); } catch (e) { if (constraintKind(e) === 'FOREIGNKEY') e = httpError(409, 'No se puede eliminar: tiene registros asociados. Desactívalo en su lugar.'); next(e); } };
+/** HU-51: el chofer y el acompañante deben ser personal Bus activo de la misma cooperativa, y distintos entre sí */
+function crewCheck(cid, driverId, assistantId) {
+  for (const [id, who] of [[driverId, 'El chofer'], [assistantId, 'El acompañante']]) {
+    if (!id) continue;
+    if (!db.prepare("SELECT 1 FROM users WHERE id=? AND coop_id=? AND role='BUS' AND active=1").get(+id, cid)) throw httpError(400, `${who} debe ser personal Bus activo de tu cooperativa`);
+  }
+  if (driverId && assistantId && +driverId === +assistantId) throw httpError(400, 'El chofer y el acompañante deben ser personas distintas');
+}
 function own(table, id, cid) { const r = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(+id); if (!r || r.coop_id !== cid) throw httpError(404, 'Registro no encontrado'); return r; }
 
 /** CRUD genérico con alcance por cooperativa */
@@ -48,13 +57,25 @@ function crud(path, table, cols, { order = 'id', extra, validate } = {}) {
 const need = (v, msg) => { if (v === undefined || v === null || String(v).trim() === '') throw httpError(400, msg); };
 
 /* ---------- Perfil de la cooperativa ---------- */
-router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,phone,email,address,logo,active FROM cooperatives WHERE id=?').get(coopId(req))));
+router.get('/coop/profile', read, (req, res) => res.json(db.prepare('SELECT id,ruc,name,short_name,color,secondary_color,phone,email,address,logo,whatsapp,facebook,instagram,tiktok,support_email,support_phone,active FROM cooperatives WHERE id=?').get(coopId(req))));
+const HEX = /^#[0-9a-fA-F]{6}$/, SOCIAL = ['whatsapp', 'facebook', 'instagram', 'tiktok', 'support_email', 'support_phone'];
 router.put('/coop/profile', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}, before = db.prepare('SELECT * FROM cooperatives WHERE id=?').get(cid);
   if (b.email && !validEmail(b.email)) throw httpError(400, 'Correo inválido');
-  if (b.ruc && !validRuc(b.ruc)) throw httpError(400, 'RUC inválido (13 dígitos terminados en 001)');
-  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, phone=?, email=?, address=? WHERE id=?')
-    .run(b.ruc ?? before.ruc, b.name || before.name, b.short_name ?? before.short_name, b.color || before.color, b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address, cid);
+  // La razón social y el RUC identifican legalmente a la cooperativa: solo los cambia el Administrador (HU-49)
+  if ((b.name != null && String(b.name).trim() !== before.name) || (b.ruc != null && String(b.ruc).trim() !== (before.ruc || ''))) throw httpError(400, 'La razón social y el RUC solo los cambia el Administrador de la plataforma', 'COOP_LOCKED');
+  if (b.color && !HEX.test(b.color)) throw httpError(400, 'Color principal inválido (usa el formato #RRGGBB)');
+  if (b.secondary_color && !HEX.test(b.secondary_color)) throw httpError(400, 'Color secundario inválido (usa el formato #RRGGBB)');
+  if (b.support_email && !validEmail(b.support_email)) throw httpError(400, 'Correo de soporte inválido');
+  // HU-51: teléfonos de 10 dígitos (celular 09…) y redes como enlaces
+  if (b.phone !== undefined) b.phone = phoneOpt(b.phone, 'El teléfono');
+  if (b.whatsapp !== undefined) b.whatsapp = phoneOpt(b.whatsapp, 'El WhatsApp');
+  if (b.support_phone !== undefined) b.support_phone = phoneOpt(b.support_phone, 'El teléfono de soporte');
+  for (const k of ['facebook', 'instagram', 'tiktok']) if (b[k] !== undefined) b[k] = opt(b[k], validUrl, `${k[0].toUpperCase() + k.slice(1)}: ${MSG.url}`);
+  for (const k of SOCIAL) if (b[k] !== undefined) b[k] = String(b[k] || '').trim() || null;
+  db.prepare('UPDATE cooperatives SET ruc=?, name=?, short_name=?, color=?, secondary_color=?, phone=?, email=?, address=?, whatsapp=?, facebook=?, instagram=?, tiktok=?, support_email=?, support_phone=? WHERE id=?')
+    .run(before.ruc, before.name, b.short_name ?? before.short_name, b.color || before.color, b.secondary_color === undefined ? before.secondary_color : (b.secondary_color || null), b.phone ?? before.phone, b.email ?? before.email, b.address ?? before.address,
+      ...SOCIAL.map((k) => (b[k] === undefined ? before[k] : b[k])), cid);
   audit(req, 'update', 'cooperatives', cid, before, b);
   res.json({ ok: true });
 });
@@ -62,40 +83,60 @@ router.post('/coop/logo', write, imageUpload, (req, res) => {
   const url = saveImage(req.file); db.prepare('UPDATE cooperatives SET logo=? WHERE id=?').run(url, coopId(req)); res.json({ logo: url });
 });
 
-/* ---------- Cuentas bancarias, oficinas, tipos de asiento, grupos, temporadas ---------- */
-crud('/coop/bank-accounts', 'bank_accounts', ['bank', 'type', 'number', 'holder', 'holder_id', 'active'], { order: 'bank', validate: (b) => { need(b.bank, 'Indica el banco'); need(b.number, 'Indica el número de cuenta'); need(b.holder, 'Indica el titular'); b.active = b.active ?? 1; b.type = b.type || 'Ahorros'; } });
+/* ---------- Cuentas bancarias, oficinas, tipos de asiento y grupos ---------- */
+crud('/coop/bank-accounts', 'bank_accounts', ['bank', 'type', 'number', 'holder', 'holder_id', 'active'], { order: 'bank', validate: (b) => { need(b.bank, 'Indica el banco'); need(b.number, 'Indica el número de cuenta');
+  if (!validAccount(b.number)) throw httpError(400, 'El número de cuenta solo tiene dígitos (de 6 a 20)'); b.number = onlyDigits(b.number); // HU-51
+  if (b.holder && !validName(b.holder) && !/^[\wÁÉÍÓÚÜÑáéíóúüñ .&'-]{2,80}$/.test(b.holder)) throw httpError(400, 'El nombre del titular no es válido');
+  if (b.holder_id && !validCedula(b.holder_id) && !validRuc(b.holder_id)) throw httpError(400, 'El RUC o la cédula del titular no es válido'); need(b.holder, 'Indica el titular'); b.active = b.active ?? 1; b.type = b.type || 'Ahorros'; } });
 crud('/coop/offices', 'offices', ['terminal_id', 'name', 'printer_width', 'auto_print'], { order: 'name', validate: (b) => { need(b.name, 'Indica el nombre'); b.printer_width = [58, 80].includes(+b.printer_width) ? +b.printer_width : 80; b.auto_print = b.auto_print ? 1 : 0; } });
 crud('/coop/seat-types', 'seat_types', ['name', 'factor_pct', 'description'], { order: 'factor_pct', validate: (b) => { need(b.name, 'Indica el nombre'); b.factor_pct = Math.max(10, Math.min(500, +b.factor_pct || 100)); } });
-crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name', validate: (b) => need(b.name, 'Indica el nombre del grupo'), extra: (g) => ({ ...g, buses: db.prepare("SELECT COUNT(*) c FROM buses WHERE group_id=? AND status='ACTIVO'").get(g.id).c }) });
-crud('/coop/seasons', 'season_rules', ['name', 'start_date', 'end_date', 'pct', 'active'], { order: 'start_date', validate: (b) => { need(b.name, 'Indica el nombre'); if (!/^\d{4}-\d{2}-\d{2}$/.test(b.start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b.end_date || '') || b.end_date < b.start_date) throw httpError(400, 'Rango de fechas inválido'); b.pct = Math.max(-50, Math.min(200, +b.pct || 0)); b.active = b.active ?? 1; } });
+crud('/coop/bus-groups', 'bus_groups', ['name', 'description'], { order: 'name', validate: (b) => need(b.name, 'Indica el nombre del grupo'), extra: (g) => ({ ...g, buses: db.prepare("SELECT COUNT(*) c FROM buses WHERE group_id=? AND status='ACTIVO'").get(g.id).c, bus_ids: db.prepare('SELECT id FROM buses WHERE group_id=? ORDER BY number+0, number').all(g.id).map((x) => x.id) }) });
+/* Buses del grupo (HU-51): se eligen al crear o editar el grupo. Un bus no puede quedar sin grupo:
+   para sacarlo de este, se asigna a otro grupo. */
+router.put('/coop/bus-groups/:id/buses', write, (req, res) => {
+  const cid = coopId(req), g = own('bus_groups', req.params.id, cid);
+  const ids = [...new Set((Array.isArray(req.body && req.body.bus_ids) ? req.body.bus_ids : []).map(Number))];
+  for (const id of ids) own('buses', id, cid);
+  const out = db.prepare('SELECT id, number FROM buses WHERE group_id=? AND coop_id=?').all(g.id, cid).filter((b) => !ids.includes(b.id));
+  if (out.length) throw httpError(400, `Para sacar ${out.length === 1 ? 'el bus ' + out[0].number : 'los buses ' + out.map((b) => b.number).join(', ')} de este grupo, asígnalo a otro grupo`);
+  tx(() => { for (const id of ids) db.prepare('UPDATE buses SET group_id=? WHERE id=?').run(g.id, id); })();
+  audit(req, 'update', 'bus_groups', g.id, null, { bus_ids: ids });
+  res.json({ ok: true, buses: ids.length });
+});
 
 /* ---------- Personal ---------- */
-const STAFF_ROLES = ['COOP_ADMIN', 'OFFICE', 'DRIVER', 'ASSISTANT'];
+const STAFF_ROLES = ['COOP_ADMIN', 'BUS']; // los oficinistas son de la ventanilla global y los crea el Administrador (HU-48)
 router.get('/coop/users', read, (req, res) => {
-  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.phone,u.role,u.office_id,u.license,u.license_expires,u.active,u.perm_void,u.last_login,o.name AS office FROM users u LEFT JOIN offices o ON o.id=u.office_id WHERE u.coop_id=? AND u.role IN ('COOP_ADMIN','OFFICE','DRIVER','ASSISTANT') ORDER BY u.role,u.apellidos`).all(coopId(req)));
+  res.json(db.prepare(`SELECT u.id,u.email,u.cedula,u.nombres,u.apellidos,u.phone,u.role,u.crew_position,u.office_id,u.license,u.license_expires,u.active,u.perm_void,u.last_login,o.name AS office FROM users u LEFT JOIN offices o ON o.id=u.office_id WHERE u.coop_id=? AND u.role IN ('COOP_ADMIN','BUS') ORDER BY u.role,u.apellidos`).all(coopId(req)));
 });
 function checkStaff(b, id) {
   need(b.nombres, 'Nombres requeridos'); need(b.apellidos, 'Apellidos requeridos');
+  nameReq(b.nombres, 'Nombres:'); nameReq(b.apellidos, 'Apellidos:'); b.phone = phoneOpt(b.phone); // HU-51
   if (!validEmail(b.email)) throw httpError(400, 'Correo inválido');
   if (!STAFF_ROLES.includes(b.role)) throw httpError(400, 'Rol inválido');
+  if (b.license && !validCedula(onlyDigits(b.license))) throw httpError(400, 'La licencia debe ser el número de cédula del conductor (10 dígitos válidos)'); // HU-51
   if (b.cedula && !validCedula(b.cedula)) throw httpError(400, 'Cédula inválida');
-  if (b.role === 'DRIVER' && b.license_expires && b.license_expires < today()) throw httpError(400, 'La licencia del chofer está vencida');
+  // HU-51: un solo rol Bus, sin chofer ni ayudante. La columna crew_position se conserva solo porque el CHECK de la
+  // migración 002 la exige para BUS; la aplicación ya no la pide ni la usa.
+  b.crew_position = b.role === 'BUS' ? 'CHOFER' : null;
+  if (b.role === 'BUS' && b.license_expires && b.license_expires < today()) throw httpError(400, 'La licencia está vencida');
   const dup = db.prepare('SELECT id FROM users WHERE email=? AND id<>?').get(b.email, id || 0);
   if (dup) throw httpError(409, 'Ya existe un usuario con ese correo');
+  if (b.cedula && db.prepare('SELECT 1 FROM users WHERE cedula=? AND id<>?').get(String(b.cedula).trim(), id || 0)) throw httpError(409, 'Ya existe un usuario con esa cédula'); // HU-51
 }
 router.post('/coop/users', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}; checkStaff(b);
   const pass = b.password || randCode(8);
-  const id = db.prepare('INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role,coop_id,office_id,license,license_expires,must_change,perm_void) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)')
-    .run(b.email.trim().toLowerCase(), b.cedula || null, b.nombres.trim(), b.apellidos.trim(), b.phone || null, bcrypt.hashSync(pass, 10), b.role, cid, b.office_id || null, b.license || null, b.license_expires || null, b.perm_void ? 1 : 0).lastInsertRowid;
+  const id = db.prepare('INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role,crew_position,coop_id,office_id,license,license_expires,must_change,perm_void) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?)')
+    .run(b.email.trim().toLowerCase(), b.cedula || null, b.nombres.trim(), b.apellidos.trim(), b.phone || null, bcrypt.hashSync(pass, 10), b.role, b.crew_position, cid, b.office_id || null, b.license || null, b.license_expires || null, b.perm_void ? 1 : 0).lastInsertRowid;
   audit(req, 'create', 'users', id, null, { email: b.email, role: b.role });
   res.status(201).json({ id, temp_password: pass });
 });
 router.put('/coop/users/:id', write, (req, res) => {
   const cid = coopId(req), u = own('users', req.params.id, cid), b = { ...u, ...req.body }; checkStaff(b, u.id);
   if (u.id === req.user.id && (b.active === 0 || b.role !== u.role)) throw httpError(400, 'No puedes desactivarte ni cambiar tu propio rol');
-  db.prepare('UPDATE users SET email=?,cedula=?,nombres=?,apellidos=?,phone=?,role=?,office_id=?,license=?,license_expires=?,active=?,perm_void=? WHERE id=?')
-    .run(b.email.trim().toLowerCase(), b.cedula || null, b.nombres, b.apellidos, b.phone || null, b.role, b.office_id || null, b.license || null, b.license_expires || null, b.active ? 1 : 0, b.perm_void ? 1 : 0, u.id);
+  db.prepare('UPDATE users SET email=?,cedula=?,nombres=?,apellidos=?,phone=?,role=?,crew_position=?,office_id=?,license=?,license_expires=?,active=?,perm_void=? WHERE id=?')
+    .run(b.email.trim().toLowerCase(), b.cedula || null, b.nombres, b.apellidos, b.phone || null, b.role, b.crew_position, b.office_id || null, b.license || null, b.license_expires || null, b.active ? 1 : 0, b.perm_void ? 1 : 0, u.id);
   audit(req, 'update', 'users', u.id, { role: u.role, active: u.active }, { role: b.role, active: b.active });
   res.json({ ok: true });
 });
@@ -107,21 +148,43 @@ router.post('/coop/users/:id/reset-password', write, (req, res) => {
 });
 
 /* ---------- Plantillas de asientos ---------- */
-/** Genera un diseño: filas x columnas, pasillo tras 'aisle' columnas, pisos, filas VIP delanteras */
-function genLayout({ floors = 1, rows = 10, cols = 4, aisle = 2, vip_rows = 0, vip_name = 'VIP', normal_name = 'Normal', upper_name = 'Piso superior' }) {
-  const out = []; let n = 1;
-  for (let f = 1; f <= floors; f++) for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) {
-    const col = c + (c > aisle ? 1 : 0);
-    out.push({ f, r, c: col, label: String(n++), type: f === 1 ? (r <= vip_rows ? vip_name : normal_name) : upper_name });
+/**
+ * Genera la distribución de asientos de pasajeros (HU-37).
+ * - Los puestos 1 y 2 son del chofer y el copiloto: no se generan y la numeración empieza en first_label (3).
+ * - total_seats (por piso) define las filas; si no llega, se usa rows (compatibilidad con plantillas viejas).
+ * - has_bathroom quita los 2 últimos asientos del primer piso (fila trasera, lado derecho) para el baño.
+ */
+function genLayout({ floors = 1, rows, total_seats, cols = 4, aisle = 2, vip_rows = 0, has_bathroom = false, first_label = 3, vip_name = 'VIP', normal_name = 'Normal', upper_name = 'Piso superior' }) {
+  floors = +floors || 1; cols = +cols || 4; aisle = +aisle || 2; first_label = +first_label || 3;
+  if (total_seats != null) {
+    total_seats = +total_seats;
+    if (!(total_seats >= 10 && total_seats <= 70)) throw httpError(400, 'El total de asientos por piso debe estar entre 10 y 70');
+    rows = Math.ceil(total_seats / cols);
   }
+  rows = +rows || 10;
+  const out = [];
+  for (let f = 1; f <= floors; f++) {
+    const perFloor = total_seats != null ? total_seats : rows * cols;
+    let k = 0;
+    for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols && k < perFloor; c++, k++) {
+      out.push({ f, r, c: c + (c > aisle ? 1 : 0), type: f === 1 ? (r <= vip_rows ? vip_name : normal_name) : upper_name });
+    }
+  }
+  if (has_bathroom === true || has_bathroom === 1 || has_bathroom === '1') {
+    const last = out.filter((s) => s.f === 1).sort((a, b) => b.r - a.r || b.c - a.c).slice(0, 2);
+    for (const s of last) out.splice(out.indexOf(s), 1);
+  }
+  out.forEach((s, i) => { s.label = String(first_label + i); });
   return out;
 }
 router.post('/coop/seat-templates/generate', write, (req, res) => res.json({ layout: genLayout(req.body || {}) }));
-crud('/coop/seat-templates', 'seat_templates', ['name', 'floors', 'rows', 'cols', 'layout'], {
+crud('/coop/seat-templates', 'seat_templates', ['name', 'floors', 'rows', 'cols', 'layout', 'has_bathroom', 'locked'], {
   order: 'name',
   extra: (t) => ({ ...t, layout: JSON.parse(t.layout), seats: JSON.parse(t.layout).length }),
-  validate: (b) => {
+  validate: (b, before) => {
     need(b.name, 'Indica el nombre');
+    b.has_bathroom = b.has_bathroom ? 1 : 0; b.locked = b.locked ? 1 : 0;
+    if (before && before.locked && db.prepare("SELECT 1 FROM tickets t JOIN bus_seats s ON s.id=t.seat_id JOIN buses bu ON bu.id=s.bus_id WHERE bu.template_id=? AND t.status IN ('VALIDO','ABORDADO') LIMIT 1").get(before.id)) throw httpError(409, 'La plantilla está bloqueada porque ya hay boletos vendidos');
     const l = typeof b.layout === 'string' ? JSON.parse(b.layout) : b.layout;
     if (!Array.isArray(l) || !l.length) throw httpError(400, 'El diseño está vacío');
     const labels = new Set(); for (const s of l) { if (labels.has(s.label)) throw httpError(400, `Etiqueta de asiento repetida: ${s.label}`); labels.add(s.label); }
@@ -133,16 +196,23 @@ function seatTypeId(cid, name) {
   if (!r) r = { id: db.prepare('INSERT INTO seat_types(coop_id,name,factor_pct) VALUES(?,?,100)').run(cid, name || 'Normal').lastInsertRowid };
   return r.id;
 }
-/** Sincroniza los asientos del bus con un diseño [{f,r,c,label,type|seat_type_id,sellable}] */
+const KINDS = ['NORMAL', 'VIP', 'DISCAPACIDAD', 'TRIPULACION', 'BLOQUEADO'];
+/** Tipo de asiento (HU-37): explícito en kind o deducido del tipo de tarifa; TRIPULACION y BLOQUEADO no se venden. */
+const seatKind = (s) => (KINDS.includes(s.kind) ? s.kind : s.sellable === 0 || s.sellable === false ? 'BLOQUEADO' : s.type === 'VIP' || s.type_name === 'VIP' ? 'VIP' : 'NORMAL');
+/** Sincroniza los asientos del bus con un diseño [{f,r,c,label,type|seat_type_id,kind}] */
 const syncSeats = tx((bus, layout) => {
   const existing = new Map(db.prepare('SELECT * FROM bus_seats WHERE bus_id=?').all(bus.id).map(s => [s.label, s]));
   const keep = new Set();
+  // Regla para no dañar datos: con boletos vigentes no se agregan ni quitan asientos (no se renumera un boleto impreso)
+  const sold = db.prepare("SELECT 1 FROM tickets t JOIN bus_seats s ON s.id=t.seat_id WHERE s.bus_id=? AND t.status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(bus.id);
+  const newLabels = new Set(layout.map(s => String(s.label)));
+  if (sold && (newLabels.size !== existing.size || [...newLabels].some(l => !existing.has(l)))) throw httpError(409, 'El bus tiene boletos vendidos; puedes cambiar el tipo de los asientos, pero no agregar ni quitar asientos. Crea un bus o plantilla nueva.');
   for (const s of layout) {
-    const tid = s.seat_type_id || seatTypeId(bus.coop_id, s.type), sell = s.sellable === 0 || s.sellable === false ? 0 : 1;
+    const kind = seatKind(s), tid = kind === 'VIP' ? seatTypeId(bus.coop_id, 'VIP') : (s.seat_type_id && s.type_name !== 'VIP' ? s.seat_type_id : seatTypeId(bus.coop_id, s.type && s.type !== 'VIP' ? s.type : 'Normal')), sell = ['TRIPULACION', 'BLOQUEADO'].includes(kind) ? 0 : 1;
     keep.add(String(s.label));
     const ex = existing.get(String(s.label));
-    if (ex) db.prepare('UPDATE bus_seats SET floor=?,row=?,col=?,seat_type_id=?,sellable=? WHERE id=?').run(s.f || s.floor || 1, s.r || s.row, s.c || s.col, tid, sell, ex.id);
-    else db.prepare('INSERT INTO bus_seats(bus_id,floor,row,col,label,seat_type_id,sellable) VALUES(?,?,?,?,?,?,?)').run(bus.id, s.f || s.floor || 1, s.r || s.row, s.c || s.col, String(s.label), tid, sell);
+    if (ex) db.prepare('UPDATE bus_seats SET floor=?,row=?,col=?,seat_type_id=?,sellable=?,kind=? WHERE id=?').run(s.f || s.floor || 1, s.r || s.row, s.c || s.col, tid, sell, kind, ex.id);
+    else db.prepare('INSERT INTO bus_seats(bus_id,floor,row,col,label,seat_type_id,sellable,kind) VALUES(?,?,?,?,?,?,?,?)').run(bus.id, s.f || s.floor || 1, s.r || s.row, s.c || s.col, String(s.label), tid, sell, kind);
   }
   for (const [label, ex] of existing) if (!keep.has(label)) {
     const used = db.prepare('SELECT 1 FROM tickets WHERE seat_id=? LIMIT 1').get(ex.id);
@@ -154,17 +224,20 @@ const syncSeats = tx((bus, layout) => {
 });
 
 /* ---------- Buses ---------- */
-const BUS_COLS = ['group_id', 'number', 'plate', 'color', 'year', 'chassis_brand', 'body_brand', 'model', 'amenities', 'status', 'tech_review_expires', 'registration_expires', 'template_id'];
+const BUS_COLS = ['group_id', 'number', 'plate', 'color', 'year', 'chassis_brand', 'body_brand', 'model', 'amenities', 'status', 'tech_review_expires', 'registration_expires', 'template_id', 'has_bathroom'];
 function busValidate(b, before, cid) {
   need(b.number, 'Indica el número de unidad');
   b.plate = String(b.plate || '').toUpperCase().trim();
   if (!validPlate(b.plate)) throw httpError(400, 'Placa inválida (formato ABC-1234)');
+  const maxYear = +today().slice(0, 4) + 1; // HU-51
+  if (b.year != null && b.year !== '' && !(Number.isInteger(+b.year) && +b.year >= 1990 && +b.year <= maxYear)) throw httpError(400, `El año del modelo debe estar entre 1990 y ${maxYear}`);
   if (!before) { // alta: datos completos del bus (los buses ya registrados se editan sin exigirlos)
     need(b.chassis_brand, 'Indica la marca del chasis'); need(b.body_brand, 'Indica la marca de la carrocería');
     need(b.year, 'Indica el año del modelo'); need(b.group_id, 'Asigna el bus a un grupo');
   }
   if (b.year && (b.year < 1990 || b.year > new Date().getFullYear() + 1)) throw httpError(400, 'Año inválido');
   b.status = ['ACTIVO', 'MANTENIMIENTO', 'BAJA'].includes(b.status) ? b.status : 'ACTIVO';
+  b.has_bathroom = b.has_bathroom === true || b.has_bathroom === 1 || b.has_bathroom === '1' ? 1 : 0;
   if (b.group_id) own('bus_groups', b.group_id, cid);
   if (db.prepare('SELECT 1 FROM buses WHERE plate=? AND id<>?').get(b.plate, before ? before.id : 0)) throw httpError(409, `La placa ${b.plate} ya está registrada`);
   if (db.prepare('SELECT 1 FROM buses WHERE coop_id=? AND number=? AND id<>?').get(cid, String(b.number), before ? before.id : 0)) throw httpError(409, `Ya existe la unidad N.º ${b.number}`);
@@ -175,7 +248,7 @@ router.get('/coop/buses', read, (req, res) => {
 router.post('/coop/buses', write, fkGuard((req, res) => {
   const cid = coopId(req), b = req.body || {}; busValidate(b, null, cid);
   const id = db.prepare(`INSERT INTO buses(coop_id,${BUS_COLS.join(',')}) VALUES(?,${BUS_COLS.map(() => '?').join(',')})`).run(cid, ...BUS_COLS.map(c => c === 'amenities' ? asJson(b[c]) : b[c] ?? null)).lastInsertRowid;
-  if (b.template_id) { const t = own('seat_templates', b.template_id, cid); syncSeats({ id, coop_id: cid }, JSON.parse(t.layout)); }
+  if (b.template_id) { const t = own('seat_templates', b.template_id, cid); syncSeats({ id, coop_id: cid }, JSON.parse(t.layout)); if (t.has_bathroom) db.prepare('UPDATE buses SET has_bathroom=1 WHERE id=?').run(id); }
   audit(req, 'create', 'buses', id, null, { number: b.number, plate: b.plate });
   res.status(201).json(db.prepare('SELECT * FROM buses WHERE id=?').get(id));
 }));
@@ -194,6 +267,35 @@ router.delete('/coop/buses/:id', write, fkGuard((req, res) => {
 router.post('/coop/buses/:id/photo', write, imageUpload, (req, res) => {
   const b = own('buses', req.params.id, coopId(req)), url = saveImage(req.file); db.prepare('UPDATE buses SET photo=? WHERE id=?').run(url, b.id); res.json({ photo: url });
 });
+/* Galería del bus (HU-38): hasta 6 fotos; la primera queda como portada (buses.photo) */
+const MAX_PHOTOS = 6;
+router.get('/coop/buses/:id/photos', read, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req));
+  res.json(db.prepare('SELECT id,url,ord FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(b.id));
+});
+router.post('/coop/buses/:id/photos', write, imagesUpload, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req)), files = Array.isArray(req.files) ? req.files : [];
+  if (!files.length) throw httpError(400, 'Adjunta al menos una foto');
+  const n = db.prepare('SELECT COUNT(*) n FROM bus_photos WHERE bus_id=?').get(b.id).n;
+  if (n + files.length > MAX_PHOTOS) throw httpError(400, `Máximo ${MAX_PHOTOS} fotos por bus (ya tiene ${n})`);
+  const urls = files.map(saveImage);
+  tx(() => {
+    urls.forEach((url, i) => db.prepare('INSERT INTO bus_photos(bus_id,url,ord) VALUES(?,?,?)').run(b.id, url, n + i));
+    if (!b.photo) db.prepare('UPDATE buses SET photo=? WHERE id=?').run(urls[0], b.id);
+  })();
+  audit(req, 'create', 'bus_photos', b.id, null, { count: urls.length });
+  res.status(201).json(db.prepare('SELECT id,url,ord FROM bus_photos WHERE bus_id=? ORDER BY ord,id').all(b.id));
+});
+router.delete('/coop/buses/:id/photos/:pid', write, (req, res) => {
+  const b = own('buses', req.params.id, coopId(req));
+  const p = db.prepare('SELECT * FROM bus_photos WHERE id=? AND bus_id=?').get(+req.params.pid, b.id); if (!p) throw httpError(404, 'Foto no encontrada');
+  tx(() => {
+    db.prepare('DELETE FROM bus_photos WHERE id=?').run(p.id);
+    if (b.photo === p.url) { const next = db.prepare('SELECT url FROM bus_photos WHERE bus_id=? ORDER BY ord,id LIMIT 1').get(b.id); db.prepare('UPDATE buses SET photo=? WHERE id=?').run(next ? next.url : null, b.id); }
+  })();
+  audit(req, 'delete', 'bus_photos', p.id);
+  res.json({ ok: true });
+});
 router.get('/coop/buses/:id/seats', read, (req, res) => {
   const b = own('buses', req.params.id, coopId(req));
   res.json(db.prepare('SELECT s.*, st.name AS type_name FROM bus_seats s JOIN seat_types st ON st.id=s.seat_type_id WHERE s.bus_id=? ORDER BY floor,row,col').all(b.id));
@@ -207,7 +309,7 @@ router.put('/coop/buses/:id/seats', write, (req, res) => {
 
 /* ---------- Frecuencias, paradas y tarifas ---------- */
 function freqFull(f) {
-  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
+  f.stops = db.prepare('SELECT s.ord,s.terminal_id,s.minutes,s.km,s.days,tm.name AS terminal,ci.name AS city FROM frequency_stops s JOIN terminals tm ON tm.id=s.terminal_id JOIN cities ci ON ci.id=tm.city_id WHERE s.frequency_id=? ORDER BY s.ord').all(f.id);
   f.fares = db.prepare('SELECT from_ord,to_ord,price_cents FROM fares WHERE frequency_id=? ORDER BY from_ord,to_ord').all(f.id);
   f.origin = f.stops[0] && f.stops[0].city; f.dest = f.stops.length ? f.stops[f.stops.length - 1].city : null;
   return f;
@@ -224,19 +326,25 @@ function autoFares(stops, fullCents) {
 }
 const saveFreq = tx((cid, id, b) => {
   const f = [b.origin_terminal_id, b.dest_terminal_id];
-  const stops = (b.stops || []).map((s, i) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i }));
+  const stops = (b.stops || []).map((s, i, arr) => ({ terminal_id: +s.terminal_id, minutes: +s.minutes || 0, km: +s.km || 0, ord: i, days: i === 0 || i === arr.length - 1 ? '1111111' : String(s.days || '1111111') }));
+  if (stops.some(s => !/^[01]{7}$/.test(s.days))) throw httpError(400, 'Días de parada inválidos (7 caracteres 0/1, de lunes a domingo)');
   if (stops.length < 2) throw httpError(400, 'Define al menos origen y destino');
   if (new Set(stops.map(s => s.terminal_id)).size !== stops.length) throw httpError(400, 'Una terminal se repite en la ruta');
   stops[0].minutes = 0; stops[0].km = 0; stops[stops.length - 1].minutes = +b.duration_min;
   for (let i = 1; i < stops.length; i++) if (stops[i].minutes <= stops[i - 1].minutes || stops[i].km < stops[i - 1].km) throw httpError(400, 'Los minutos y km de las paradas deben ser crecientes');
-  const vals = [stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : (b.kind || 'DIRECTA'), b.resolution_number || null, b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
-  if (id) db.prepare('UPDATE frequencies SET origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
-  else id = db.prepare('INSERT INTO frequencies(origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
+  const group = own('bus_groups', b.group_id, cid); // una frecuencia pertenece a un solo grupo de buses
+  const vals = [group.id, stops[0].terminal_id, stops[stops.length - 1].terminal_id, b.depart_time, +b.duration_min, stops.length > 2 ? 'CON_PARADAS' : 'DIRECTA', String(b.resolution_number).trim(), b.resolution_date || null, b.days || '1111111', b.active === 0 || b.active === false ? 0 : 1];
+  if (id) db.prepare('UPDATE frequencies SET group_id=?,origin_terminal_id=?,dest_terminal_id=?,depart_time=?,duration_min=?,kind=?,resolution_number=?,resolution_date=?,days=?,active=? WHERE id=?').run(...vals, id);
+  else id = db.prepare('INSERT INTO frequencies(group_id,origin_terminal_id,dest_terminal_id,depart_time,duration_min,kind,resolution_number,resolution_date,days,active,coop_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(...vals, cid).lastInsertRowid;
   const hasTickets = db.prepare('SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? LIMIT 1').get(id);
-  const oldN = db.prepare('SELECT COUNT(*) c FROM frequency_stops WHERE frequency_id=?').get(id).c;
+  const oldStops = db.prepare('SELECT ord, terminal_id, minutes, days FROM frequency_stops WHERE frequency_id=? ORDER BY ord').all(id), oldN = oldStops.length;
   if (hasTickets && oldN !== stops.length) throw httpError(409, 'La frecuencia ya tiene boletos: no se puede cambiar el número de paradas');
+  // HU-51: con boletos vigentes en viajes futuros, las paradas (ciudad, minutos y días) no cambian: los boletos vendidos quedarían con otra ruta u otra hora
+  const future = db.prepare("SELECT 1 FROM tickets t JOIN trips tr ON tr.id=t.trip_id WHERE tr.frequency_id=? AND tr.date >= ? AND t.status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(id, today());
+  if (future && oldN === stops.length && oldStops.some((o, i) => o.terminal_id !== +stops[i].terminal_id || o.minutes !== +stops[i].minutes || (o.days || '1111111') !== (stops[i].days || '1111111')))
+    throw httpError(409, 'Hay boletos vendidos para viajes futuros de esta frecuencia: no se pueden cambiar las paradas, sus horas ni sus días. Crea una frecuencia nueva o espera a que pasen esos viajes.', 'FREQ_HAS_TICKETS');
   db.prepare('DELETE FROM frequency_stops WHERE frequency_id=?').run(id);
-  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km) VALUES(?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km);
+  for (const s of stops) db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(id, s.ord, s.terminal_id, s.minutes, s.km, s.days);
   let fares = b.fares;
   if (!fares && b.auto_fare_cents) fares = autoFares(stops, +b.auto_fare_cents);
   if (fares) {
@@ -246,6 +354,10 @@ const saveFreq = tx((cid, id, b) => {
   return id;
 });
 function freqCheck(b) {
+  need(b.group_id, 'Elige el grupo de buses de la frecuencia');
+  need(b.resolution_number, 'Ingresa el número de resolución de la ANT');
+  if (String(b.resolution_number).trim().length < 5) throw httpError(400, 'El número de resolución de la ANT debe tener al menos 5 caracteres');
+  if (b.kind === 'DIRECTA' && Array.isArray(b.stops) && b.stops.length > 2) throw httpError(400, 'Una frecuencia directa solo tiene origen y destino');
   if (!/^\d{2}:\d{2}$/.test(b.depart_time || '')) throw httpError(400, 'Hora de salida inválida (HH:MM)');
   if (!(+b.duration_min >= 15)) throw httpError(400, 'Duración inválida');
   if (b.days && !/^[01]{7}$/.test(b.days)) throw httpError(400, 'Días inválidos');
@@ -259,14 +371,41 @@ router.delete('/coop/frequencies/:id', write, fkGuard((req, res) => {
 }));
 router.get('/coop/terminals', read, (req, res) => res.json(db.prepare('SELECT t.id,t.name,t.address,c.name AS city,c.id AS city_id,p.name AS province FROM terminals t JOIN cities c ON c.id=t.city_id JOIN provinces p ON p.id=c.province_id ORDER BY c.name').all()));
 
+/* ---------- Rutas destacadas (HU-40, HU-51): dentro del cupo comprado al Administrador ---------- */
+const featuredState = (cid) => (refreshFeatured(cid), {
+  limit: db.prepare('SELECT featured_limit l FROM cooperatives WHERE id=?').get(cid).l,
+  purchases: purchases(cid).filter((p) => p.state !== 'VENCIDA'),
+  items: db.prepare('SELECT frequency_id FROM featured_routes WHERE coop_id=? ORDER BY created_at').all(cid).map((r) => r.frequency_id),
+});
+router.get('/coop/featured-routes', read, (req, res) => { const s = featuredState(coopId(req)); res.json({ ...s, used: s.items.length }); });
+router.post('/coop/featured-routes', write, (req, res) => {
+  const cid = coopId(req), f = own('frequencies', req.body && req.body.frequency_id, cid);
+  tx(() => {
+    const s = featuredState(cid);
+    if (s.items.includes(f.id)) return;
+    if (s.items.length >= s.limit) throw httpError(422, s.limit ? `Alcanzaste el límite de ${s.limit} rutas destacadas que compraste` : 'Tu cooperativa no tiene espacios vigentes para rutas destacadas: cómpralos al Administrador', 'FEATURED_LIMIT');
+    db.prepare('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)').run(cid, f.id); // el disparador repite la regla en la base
+  })();
+  audit(req, 'create', 'featured_routes', f.id);
+  const s = featuredState(cid); res.status(201).json({ ...s, used: s.items.length });
+});
+router.delete('/coop/featured-routes/:frequency_id', write, (req, res) => {
+  const cid = coopId(req);
+  db.prepare('DELETE FROM featured_routes WHERE coop_id=? AND frequency_id=?').run(cid, +req.params.frequency_id);
+  audit(req, 'delete', 'featured_routes', req.params.frequency_id);
+  const s = featuredState(cid); res.json({ ...s, used: s.items.length });
+});
+
 /* ---------- Hojas de ruta (rotación) ---------- */
 function sheetInputs(cid, b) {
   const group = own('bus_groups', b.group_id, cid);
   const buses = db.prepare("SELECT id,number FROM buses WHERE coop_id=? AND group_id=? AND status='ACTIVO' ORDER BY number+0, number").all(cid, group.id);
-  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND active=1 ORDER BY depart_time,id').all(cid);
+  // La hoja de ruta de un grupo solo usa las frecuencias de ese grupo (relación grupo ↔ frecuencias ↔ buses, HU-39)
+  let freqs = db.prepare('SELECT * FROM frequencies WHERE coop_id=? AND group_id=? AND active=1 ORDER BY depart_time,id').all(cid, group.id);
   if (Array.isArray(b.frequency_ids) && b.frequency_ids.length) freqs = b.frequency_ids.map(id => freqs.find(f => f.id === +id)).filter(Boolean);
-  const drivers = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='DRIVER' AND active=1 ORDER BY id").all(cid);
-  const assistants = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='ASSISTANT' AND active=1 ORDER BY id").all(cid);
+  // HU-51: todo el personal Bus rota; el segundo tripulante sale de la misma lista desplazada a la mitad, así nunca coincide con el primero
+  const crew = db.prepare("SELECT id FROM users WHERE coop_id=? AND role='BUS' AND active=1 ORDER BY id").all(cid), half = Math.ceil(crew.length / 2);
+  const drivers = crew, assistants = crew.length > 1 ? [...crew.slice(half), ...crew.slice(0, half)] : [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b.end_date || '') || b.end_date < b.start_date) throw httpError(400, 'Rango de fechas inválido');
   if ((new Date(b.end_date) - new Date(b.start_date)) / 864e5 > 92) throw httpError(400, 'El rango máximo es de 93 días');
   return { group, buses, freqs, drivers, assistants };
@@ -286,7 +425,7 @@ router.post('/coop/route-sheets', write, (req, res) => {
   const id = tx(() => {
     const sid = db.prepare("INSERT INTO route_sheets(coop_id,group_id,start_date,end_date,mode,status,created_by,created_at) VALUES(?,?,?,?,?,'BORRADOR',?,?)").run(cid, b.group_id, b.start_date, b.end_date, b.mode || 'AUTO', req.user.id, nowLocal()).lastInsertRowid;
     for (const e of b.entries) {
-      own('buses', e.bus_id, cid);
+      own('buses', e.bus_id, cid); crewCheck(cid, e.driver_id, e.assistant_id);
       db.prepare('INSERT INTO route_sheet_entries(sheet_id,date,slot,frequency_id,bus_id,driver_id,assistant_id) VALUES(?,?,?,?,?,?,?)').run(sid, e.date, e.slot, e.frequency_id || null, e.bus_id, e.driver_id || null, e.assistant_id || null);
     }
     return sid;
@@ -305,7 +444,7 @@ router.get('/coop/route-sheets/:id', read, (req, res) => res.json(sheetDetail(ow
 router.put('/coop/route-sheets/:id/entries/:eid', write, (req, res) => {
   const cid = coopId(req), s = own('route_sheets', req.params.id, cid), e = db.prepare('SELECT * FROM route_sheet_entries WHERE id=? AND sheet_id=?').get(+req.params.eid, s.id);
   if (!e) throw httpError(404, 'Asignación no encontrada');
-  const b = { ...e, ...req.body }; own('buses', b.bus_id, cid);
+  const b = { ...e, ...req.body }; own('buses', b.bus_id, cid); crewCheck(cid, b.driver_id, b.assistant_id);
   db.prepare('UPDATE route_sheet_entries SET bus_id=?, driver_id=?, assistant_id=?, frequency_id=? WHERE id=?').run(b.bus_id, b.driver_id || null, b.assistant_id || null, b.frequency_id || null, e.id);
   res.json({ ok: true });
 });
@@ -359,6 +498,7 @@ router.get('/coop/trips', read, (req, res) => {
 router.post('/coop/trips', write, (req, res) => {
   const cid = coopId(req), b = req.body || {}, f = own('frequencies', b.frequency_id, cid); own('buses', b.bus_id, cid);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) throw httpError(400, 'Fecha inválida');
+  crewCheck(cid, b.driver_id, b.assistant_id);
   const id = db.prepare('INSERT INTO trips(frequency_id,bus_id,date,depart_at,driver_id,assistant_id,platform) VALUES(?,?,?,?,?,?,?)').run(f.id, b.bus_id, b.date, `${b.date} ${f.depart_time}:00`, b.driver_id || null, b.assistant_id || null, b.platform || null).lastInsertRowid;
   audit(req, 'create', 'trips', id); res.status(201).json({ id });
 });
@@ -370,6 +510,7 @@ router.put('/coop/trips/:id', write, (req, res) => {
     own('buses', b.bus_id, cid);
     if (db.prepare("SELECT 1 FROM tickets WHERE trip_id=? AND status IN ('RESERVADO','VALIDO','ABORDADO') LIMIT 1").get(t.id)) throw httpError(409, 'Ya hay boletos vendidos: no se puede cambiar el bus');
   }
+  crewCheck(cid, b.driver_id, b.assistant_id);
   db.prepare('UPDATE trips SET bus_id=?, driver_id=?, assistant_id=?, platform=? WHERE id=?').run(b.bus_id, b.driver_id || null, b.assistant_id || null, b.platform || null, t.id);
   audit(req, 'update', 'trips', t.id, t, req.body); res.json({ ok: true });
 });
@@ -404,7 +545,7 @@ router.get('/coop/dashboard', read, (req, res) => {
     buses: db.prepare("SELECT status, COUNT(*) c FROM buses WHERE coop_id=? GROUP BY status").all(cid),
     alerts: [
       ...db.prepare("SELECT 'Revisión técnica por vencer: bus ' || number || ' (' || tech_review_expires || ')' a FROM buses WHERE coop_id=? AND status='ACTIVO' AND tech_review_expires IS NOT NULL AND tech_review_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
-      ...db.prepare("SELECT 'Licencia por vencer: ' || nombres || ' ' || apellidos || ' (' || license_expires || ')' a FROM users WHERE coop_id=? AND role='DRIVER' AND active=1 AND license_expires IS NOT NULL AND license_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
+      ...db.prepare("SELECT 'Licencia por vencer: ' || nombres || ' ' || apellidos || ' (' || license_expires || ')' a FROM users WHERE coop_id=? AND role='BUS' AND active=1 AND license_expires IS NOT NULL AND license_expires <= ?").all(cid, addDays(d, 30)).map(r => r.a),
     ],
   });
 });

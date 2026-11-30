@@ -33,12 +33,47 @@ function makeCedula(base9) {
 }
 function validRuc(r) { return /^\d{13}$/.test(r || '') && r.endsWith('001'); }
 function validPlate(p) { return /^[A-Z]{2,3}-\d{3,4}$/.test((p || '').toUpperCase()); }
-function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || ''); }
-const money = (c) => '$' + (c / 100).toFixed(2);
+/* ---- Validaciones de datos (HU-51): las mismas reglas en el servidor y en los formularios (public/js/core.js) ---- */
+const onlyDigits = (v) => String(v ?? '').replace(/[\s-]/g, '');
+/** Celular ecuatoriano: 10 dígitos que empiezan con 09 (no se aceptan teléfonos fijos) */
+const validPhone = (p) => /^09\d{8}$/.test(onlyDigits(p));
+/** Nombres y apellidos: letras (con tildes y ñ), espacios, apóstrofo, punto o guion; de 2 a 60 caracteres */
+const validName = (s) => /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ' .-]{1,59}$/.test(String(s || '').trim());
+/** Enlace http(s) con dominio. Se analiza con URL en vez de una expresión regular: la anterior tardaba de forma
+ *  polinómica con textos como «http://!.!.!.…» (alerta de CodeQL, ReDoS). Largo máximo 300. */
+function validUrl(u) {
+  const s = String(u || '').trim();
+  if (!s || s.length > 300 || /\s/.test(s)) return false;
+  let x; try { x = new URL(s); } catch { return false; }
+  if (x.protocol !== 'https:' && x.protocol !== 'http:') return false;
+  const labels = x.hostname.split('.');
+  return labels.length >= 2 && labels.every((l) => l.length > 0 && l.length <= 63 && /^[a-z0-9-]+$/i.test(l));
+}
+const validAccount = (n) => /^\d{6,20}$/.test(onlyDigits(n));
+/** Lanza 400 si el valor opcional viene y no cumple; devuelve el valor normalizado o null */
+function opt(v, ok, msg, norm = (x) => String(x).trim()) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  if (!ok(v)) throw httpError(400, msg);
+  return norm(v);
+}
+const MSG = { phone: 'debe ser un celular de 10 dígitos que empiece con 09', name: 'solo admite letras, espacios, apóstrofo, punto o guion (2 a 60 caracteres)', url: 'debe ser un enlace que empiece con https://', email: 'no es un correo válido' };
+const phoneOpt = (v, label = 'El celular') => opt(v, validPhone, `${label} ${MSG.phone}`, onlyDigits);
+const nameReq = (v, label) => { if (!validName(v)) throw httpError(400, `${label} ${MSG.name}`); return String(v).trim(); };
+/** Correo: una sola @, sin espacios y dominio con al menos un punto. Sin expresión regular por la misma razón que validUrl
+ *  (el patrón anterior tenía el mismo riesgo de tiempo polinómico). Largo máximo 254 (RFC 5321). */
+function validEmail(e) {
+  const s = String(e || '');
+  if (!s || s.length > 254 || /\s/.test(s)) return false;
+  const at = s.indexOf('@');
+  if (at < 1 || at !== s.lastIndexOf('@')) return false;
+  const labels = s.slice(at + 1).split('.');
+  return labels.length >= 2 && labels.every((l) => l.length > 0);
+}
+const money = (c) => (c < 0 ? '-$ ' : '$ ') + Math.abs(c / 100).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // guía de estilo (HU-43)
 const hhmm = (s) => s.slice(11, 16);
 function httpError(status, message, code) { const e = new Error(message); e.status = status; e.code = code; return e; }
 /** Tipo de restricción violada. node:sqlite no usa SQLITE_CONSTRAINT_* en err.code: el dato real está en err.errcode (códigos extendidos de SQLite). */
 const SQLITE_CONSTRAINT = { 19: 'CONSTRAINT', 275: 'CHECK', 787: 'FOREIGNKEY', 1299: 'NOTNULL', 1555: 'UNIQUE', 1811: 'TRIGGER', 2067: 'UNIQUE' };
 function constraintKind(e) { return e && (SQLITE_CONSTRAINT[e.errcode] || (/^SQLITE_CONSTRAINT_(\w+)/.exec(e.code || '') || [])[1] || null); }
 
-module.exports = { nowLocal, today, parseLocal, addMinutes, addDays, diffMinutes, dow, randCode, validCedula, makeCedula, validRuc, validPlate, validEmail, money, hhmm, httpError, constraintKind, TZ };
+module.exports = { onlyDigits, validPhone, validName, validUrl, validAccount, opt, MSG, phoneOpt, nameReq, nowLocal, today, parseLocal, addMinutes, addDays, diffMinutes, dow, randCode, validCedula, makeCedula, validRuc, validPlate, validEmail, money, hhmm, httpError, constraintKind, TZ };

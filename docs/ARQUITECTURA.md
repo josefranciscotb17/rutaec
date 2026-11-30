@@ -10,7 +10,7 @@ Navegador (PC / celular, PWA)                      Servidor Node 22/24
 │  · office (POS, caja)       │                 │  routes/ public · auth · sales · driver    │
 │  · driver (escáner QR)      │                 │          coop · admin                      │
 │  · coop / admin             │                 │  lib/ core (reservas, precios, asientos)   │
-│ Service worker + cola       │                 │       rotation · docs (PDF/QR/térmico)     │
+│ Service worker + cola       │                 │       rotation · docs (PDF/QR)     │
 │ offline de escaneos         │                 │       notify (correo+notificaciones)       │
 └─────────────────────────────┘                 │ SQLite (node:sqlite, WAL) data/rutaec.db│
                                                 │ uploads/private (comprobantes)             │

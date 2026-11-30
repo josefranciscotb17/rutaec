@@ -2,8 +2,8 @@ const { db } = require('../db');
 const DEFAULTS = {
   site_name: 'RutaEC', tagline: 'Tu pasaje interprovincial, sin filas y en tu celular',
   primary_color: '#134074', secondary_color: '#0B2545', accent_color: '#F2A900', logo: '',
-  facebook: 'https://facebook.com', instagram: 'https://instagram.com', tiktok: '', twitter: '', youtube: '', whatsapp: '593999999999', website: '',
-  support_email: 'soporte@rutaec.test', support_phone: '+593 3 245 0000', support_hours: 'Lunes a domingo, 06:00 - 22:00',
+  facebook: 'https://facebook.com', instagram: 'https://instagram.com', tiktok: '', twitter: '', youtube: '', whatsapp: '0999999999', website: '',
+  support_email: 'soporte@rutaec.test', support_phone: '0992450000', support_hours: 'Lunes a domingo, 06:00 - 22:00',
   reserve_minutes: 4, cash_hold_minutes: 60, review_grace_minutes: 10, max_seats: 10, online_cutoff_minutes: 30, review_max_minutes: 120,
   terminal_fee_cents: 20, discount_minor_pct: 50, discount_senior_pct: 50, discount_disability_pct: 50, senior_age: 65,
   driver_price_min_pct: 50, driver_price_max_pct: 150, ticket_footer: 'Conserve su boleto. Válido solo para la fecha y tramo indicados. Buen viaje.',

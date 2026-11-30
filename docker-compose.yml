@@ -1,11 +1,16 @@
+# Uso: docker compose up -d --build   →   http://localhost:3000   (guía completa: docs/DESPLIEGUE.md)
 services:
   rutaec:
     build: .
-    ports: ["3000:3000"]
+    image: rutaec:0.6.0
+    restart: unless-stopped
+    ports: ["${PORT:-3000}:3000"]
     environment:
-      BASE_URL: ${BASE_URL:-http://localhost:3000}
-      JWT_SECRET: ${JWT_SECRET:-cambia-este-secreto}
+      BASE_URL: ${BASE_URL:-http://localhost:3000}   # dirección pública: la usan los QR y los correos
       DEMO_MODE: ${DEMO_MODE:-true}
+      # JWT_SECRET: sin valor por defecto a propósito. Si no se define, la app genera uno aleatorio
+      # y lo guarda en el volumen de datos (/data/.secret), así sobrevive a los reinicios.
+      JWT_SECRET: ${JWT_SECRET:-}
     volumes:
       - rutaec-data:/data
       - rutaec-uploads:/app/uploads

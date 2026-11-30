@@ -1,6 +1,6 @@
-/* Chofer / ayudante: viajes, escáner QR (con o sin conexión), pasajeros, venta en ruta e incidencias */
+/* Bus: viajes, escáner QR (con o sin conexión), pasajeros, venta en ruta e incidencias */
 'use strict';
-const CREW = ['DRIVER', 'ASSISTANT'];
+const CREW = ['BUS'];
 let DR = null;
 const Q_KEY = 'rutaec_scanq';
 const getQ = () => { try { return JSON.parse(localStorage.getItem(Q_KEY) || '[]'); } catch (e) { return []; } };
@@ -11,7 +11,7 @@ const saveMan = () => { try { localStorage.setItem(manKey(DR.trip.id), JSON.stri
 route('/driver', async () => {
   const list = await api('/driver/trips'), t = todayStr();
   const group = (title, items) => items.length ? html`<h2 class="mt">${title}</h2>${items.map(driverCard)}` : '';
-  paint(view(), html`<h1>Mis viajes</h1>${App.user.role === 'ASSISTANT' ? html`<div class="alert">Eres ayudante: puedes escanear, vender y registrar incidencias. Solo el chofer inicia y finaliza el viaje.</div>` : ''}
+  paint(view(), html`<h1>Mis viajes</h1>
     ${list.length ? html`${group('Hoy', list.filter((x) => x.date === t))}${group('Próximos', list.filter((x) => x.date > t))}${group('Ayer', list.filter((x) => x.date < t))}` : html`<div class="card">${empty('No tienes viajes asignados en los próximos días.', '🚌')}</div>`}`);
 }, CREW);
 function driverCard(x) {
@@ -39,9 +39,9 @@ async function loadMan() {
 }
 function counts() { const t = DR.man ? DR.man.tickets : []; return { total: t.filter((x) => ['VALIDO', 'ABORDADO', 'BAJO'].includes(x.status)).length, boarded: t.filter((x) => ['ABORDADO', 'BAJO'].includes(x.status)).length }; }
 function drawConsole() {
-  const x = DR.trip, c = counts(), pend = getQ().length, isDriver = App.user.role === 'DRIVER';
+  const x = DR.trip, c = counts(), pend = getQ().length;
   paint(view(), html`<a href="#/driver" class="small">◀ Mis viajes</a><div class="card mt"><div class="row spread"><div><h2 style="margin:0">${x.origin} → ${x.dest}</h2><div class="muted small">${fdt(x.depart_at)} · Bus ${x.bus_number} (${x.plate})</div></div><div class="right">${chip(x.status)}<div class="mt"><b style="font-size:1.5rem" id="cnt">${c.boarded}/${c.total}</b><div class="small muted">abordados</div></div></div></div>
-    <div class="row mt">${isDriver && ['PROGRAMADO', 'ABORDANDO'].includes(x.status) ? html`<button class="btn ok" data-act="tripStart">▶ Iniciar viaje</button>` : ''}${isDriver && x.status === 'EN_RUTA' ? html`<button class="btn err" data-act="tripFinish">■ Finalizar viaje</button>` : ''}<button class="btn sec sm" data-act="reloadMan">⟳ Actualizar lista</button>
+    <div class="row mt">${['PROGRAMADO', 'ABORDANDO'].includes(x.status) ? html`<button class="btn ok" data-act="tripStart">▶ Iniciar viaje</button>` : ''}${x.status === 'EN_RUTA' ? html`<button class="btn err" data-act="tripFinish">■ Finalizar viaje</button>` : ''}<button class="btn sec sm" data-act="reloadMan">⟳ Actualizar lista</button>
     ${DR.offline ? html`<span class="chip warn">Sin conexión · usando lista descargada ${DR.man ? ftime(DR.man.downloaded_at) : ''}</span>` : html`<span class="chip ok">En línea</span>`}${pend ? html`<span class="chip warn">${pend} escaneo(s) pendientes <button class="btn sm" data-act="syncNow">Sincronizar</button></span>` : ''}</div></div>
     <div class="tabs">${[['scan', '📷 Escanear'], ['pax', '👥 Pasajeros'], ['sell', '💵 Vender'], ['inc', '⚠️ Incidencia']].map(([k, l]) => html`<a class="${DR.tab === k ? 'on' : ''}" data-act="drTab" data-t="${k}">${l}</a>`)}</div><div id="drBody"></div>`);
   drawTab();
@@ -127,7 +127,7 @@ App.A.syncNow = () => syncQueue(false);
 function tabPax() {
   const list = (DR.man ? DR.man.tickets : []).slice().sort((a, b) => String(a.seat).localeCompare(String(b.seat), undefined, { numeric: true }));
   paint($('#drBody'), html`<div class="card"><div class="row spread mb"><input id="paxQ" placeholder="Buscar nombre, cédula o asiento" class="grow" data-input="paxFilter"><a class="btn sec sm" href="javascript:void(0)" data-act="paxPrint">🖨️ Manifiesto</a></div>
-    ${list.length ? tbl(['Asiento', 'Pasajero', 'Cédula', 'Tramo', 'Cat.', 'Estado', ''], list.map((t) => html`<tr data-row="${(t.seat + ' ' + t.name + ' ' + t.cedula).toLowerCase()}"><td><b>${t.seat}</b></td><td>${t.name}</td><td>${t.cedula}</td><td class="small">${t.from}→${t.to}</td><td>${t.category === 'ADULTO' ? '' : html`<span class="chip warn">${CAT[t.category]}</span>`}</td><td>${chip(t.status)}</td>
+    ${list.length ? tbl(['Asiento', 'Pasajero', 'Cédula', 'Tramo', 'Cat.', 'Estado', ''], list.map((t) => html`<tr data-row="${(t.seat + ' ' + t.name + ' ' + t.cedula).toLowerCase()}"><td><b>${t.seat}</b></td><td>${t.name}</td><td>${t.cedula}</td><td class="small">${t.from}→${t.to}${t.boarded_at_stop ? html`<div class="muted">Subió en ${t.boarded_at_stop}</div>` : ''}</td><td>${t.category === 'ADULTO' ? '' : html`<span class="chip warn">${CAT[t.category]}</span>`}</td><td>${chip(t.status)}</td>
       <td class="nowrap">${t.status === 'VALIDO' ? html`<button class="btn sm sec" data-act="boardManual" data-c="${t.short_code}">Abordar</button>` : ''}${t.status === 'ABORDADO' ? html`<button class="btn sm ghost" data-act="alight" data-id="${t.id}">Bajó</button>` : ''}</td></tr>`)) : empty('Aún no hay boletos emitidos para este viaje.', '👥')}</div>`);
 }
 App.A.paxFilter = (el) => { const q = el.value.toLowerCase(); $$('[data-row]').forEach((r) => r.classList.toggle('hide', !r.dataset.row.includes(q))); };
@@ -140,11 +140,11 @@ async function tabSell() {
   const x = DR.trip;
   if (!['EN_RUTA', 'ABORDANDO'].includes(x.status)) return paint($('#drBody'), html`<div class="card">${empty('Inicia el viaje para vender boletos en ruta.', '🚌')}</div>`);
   const stops = x.stops;
-  DR.sale = DR.sale || { from: 0, to: stops.length - 1, seats: new Map(), all: [] };
+  if (!DR.sale) { let cur = 0; try { cur = (await api(`/driver/trips/${x.id}/current-stop`)).ord; } catch (e) { /* sin conexión: origen */ } DR.sale = { from: cur, auto: cur, to: stops.length - 1, seats: new Map(), all: [] }; } // parada actual según la hora (HU-42)
   const S = DR.sale;
   try { S.all = (await api(`/driver/trips/${x.id}/free-seats?from=${S.from}&to=${S.to}`)).seats; } catch (e) { return paint($('#drBody'), html`<div class="alert err">${e.message}</div>`); }
   paint($('#drBody'), html`<div class="card"><div class="alert">El precio puede ajustarse entre ${App.cfg.driver_price_min_pct}% y ${App.cfg.driver_price_max_pct}% de la tarifa. El cobro es en efectivo y el pasajero queda abordado.</div>
-    <div class="frm"><div><label>Sube en</label><select data-change="drFrom">${stops.slice(0, -1).map((s) => html`<option value="${s.ord}" ${s.ord === S.from ? raw('selected') : ''}>${s.city}</option>`)}</select></div><div><label>Baja en</label><select data-change="drTo">${stops.filter((s) => s.ord > S.from).map((s) => html`<option value="${s.ord}" ${s.ord === S.to ? raw('selected') : ''}>${s.city}</option>`)}</select></div></div>
+    <div class="frm"><div><label>Sube en (parada actual${S.from !== S.auto ? ', corregida' : ''})</label><select data-change="drFrom">${stops.slice(0, -1).map((s) => html`<option value="${s.ord}" ${s.ord === S.from ? raw('selected') : ''}>${s.city}</option>`)}</select></div><div><label>Baja en</label><select data-change="drTo">${stops.filter((s) => s.ord > S.from).map((s) => html`<option value="${s.ord}" ${s.ord === S.to ? raw('selected') : ''}>${s.city}</option>`)}</select></div></div>
     <div class="center mt" id="drSeats">${seatMapHtml(S.all, new Set(S.seats.keys()))}</div><div id="drForm"></div></div>`);
   drForm();
 }
@@ -156,12 +156,12 @@ function drForm() {
   if (!list.length) return paint(box, html`<p class="muted center">Toca un asiento libre.</p>`);
   const c = App.cfg;
   paint(box, html`<form data-submit="drSell">${list.map((s) => { const base = s.price_cents - c.terminal_fee_cents; return html`<div class="card flat"><b>Asiento ${s.label}</b><div class="frm mt"><div><label>Cédula</label><input name="cedula_${s.id}" maxlength="10" inputmode="numeric" pattern="\\d{10}" required></div><div><label>Nombres</label><input name="nombres_${s.id}" required></div><div><label>Apellidos</label><input name="apellidos_${s.id}" required></div>
-    <div><label>Categoría</label><select name="category_${s.id}">${Object.entries(CAT).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></div><div><label>Precio (USD)</label><input name="price_${s.id}" type="number" step="0.05" min="${(base * c.driver_price_min_pct / 10000).toFixed(2)}" max="${(base * c.driver_price_max_pct / 10000).toFixed(2)}" value="${(base / 100).toFixed(2)}" required></div></div></div>`; })}
+    ${paxCatFields(s.id)}<div><label>Precio (USD)</label><input name="price_${s.id}" type="number" step="0.05" min="${(base * c.driver_price_min_pct / 10000).toFixed(2)}" max="${(base * c.driver_price_max_pct / 10000).toFixed(2)}" value="${(base / 100).toFixed(2)}" required></div></div></div>`; })}
     <button class="btn ok lg block mt">Cobrar en efectivo y emitir</button></form>`);
 }
 App.A.drSell = async (f) => {
-  const o = formObj(f), S = DR.sale, passengers = [...S.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], category: o['category_' + id], price_cents: Math.round(parseFloat(o['price_' + id]) * 100) }));
-  await guard($('button', f), async () => { const r = await api('/driver/sale', { method: 'POST', body: { tripId: DR.trip.id, from: S.from, to: S.to, passengers } }); toast(`Venta registrada: ${money(r.total_cents)}`, 'ok'); DR.sale = null; await loadMan(); drawConsole(); DR.tab = 'sell'; drawConsole(); });
+  const o = formObj(f), S = DR.sale, passengers = [...S.seats.keys()].map((id) => ({ seatId: id, cedula: o['cedula_' + id], nombres: o['nombres_' + id], apellidos: o['apellidos_' + id], ...paxCatData(o, id), price_cents: Math.round(parseFloat(o['price_' + id]) * 100) }));
+  await guard($('button', f), async () => { const r = await api('/driver/sale', { method: 'POST', body: { tripId: DR.trip.id, boarding_ord: S.from, to: S.to, passengers } }); toast(`Venta registrada: ${money(r.total_cents)}`, 'ok'); DR.sale = null; await loadMan(); drawConsole(); DR.tab = 'sell'; drawConsole(); });
 };
 
 /* ---- Incidencias ---- */

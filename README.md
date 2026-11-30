@@ -4,23 +4,30 @@ Sistema web (computador y celular, instalable como PWA) para que las cooperativa
 
 Este repositorio implementa el **Documento de Diseño v1** (`docs/RutaEC_Documento_de_Diseno_v1.pdf`) y el proyecto de segundo parcial de UTA (base de datos + sitio web + datos de clase de buses/rotación + boleto tipo *wallet* con QR).
 
-> ✅ Listo para probar: al primer arranque se crea la base de datos con **3 cooperativas, 17 buses, 16 frecuencias, ~460 viajes, miles de boletos de ejemplo y 79 usuarios**.
+> ✅ Listo para probar: al primer arranque se crea la base de datos con **4 cooperativas, 25 buses, 20 frecuencias, ~580 viajes, miles de boletos de ejemplo y 93 usuarios**. Entre hoy y dentro de 14 días hay viaje entre cualquier par de ciudades.
 
 ---
 
-## 📌 Estado del proyecto (v0.5.3)
+## 📌 Estado del proyecto (v0.6.0)
 
 | Módulo | Estado |
 |---|---|
 | Repositorio, licencia, documentación y plantillas | ✅ Completo |
-| Base de datos y autenticación con 7 roles | ✅ Completo |
+| Base de datos con migraciones versionadas y autenticación con los 5 roles oficiales | ✅ Completo |
+| Ventanilla global: el oficinista vende y valida pagos de todas las cooperativas | ✅ Completo |
+| Asientos con baño, preferenciales y VIP; fotos del bus; logo y colores de la cooperativa | ✅ Completo |
+| Frecuencias por grupo con resolución ANT y paradas por día; rutas destacadas con compra de espacios | ✅ Completo |
+| Validaciones de datos en el servidor y en los formularios | ✅ Completo |
+| Despliegue con Docker en el computador o en la nube (`docs/DESPLIEGUE.md`) | ✅ Completo |
+| Descuentos de ley calculados por el servidor | ✅ Completo |
 | CRUD de cooperativa: buses, asientos, frecuencias, hojas de ruta, viajes | ✅ Completo |
 | Búsqueda de viajes, mapa de asientos y compra con comprobante | ✅ Completo |
 | Boletos con QR, PDF e historial de compras | ✅ Completo |
 | Ventanilla del oficinista, validación de pagos y caja | ✅ Completo |
 | Aplicación del chofer con escáner QR y modo sin conexión | ✅ Completo |
 | Administración global, auditoría y pruebas de la API | ✅ Completo |
-| Control de cambios con Jira | 🔜 Segunda etapa |
+| Control de cambios ITIL con issues de GitHub, comité y Gitflow (`GOVERNANCE.md`) | ✅ Segunda etapa |
+| Pago con tarjeta, temporadas, calificaciones e impresión térmica | ❌ Retirados (fuera del enunciado) |
 
 ## Inicio rápido (2 minutos)
 
@@ -38,23 +45,22 @@ Otros comandos:
 | `npm run dev` | Arranca con recarga automática |
 | `npm test` | 17+ pruebas automáticas (reglas de negocio, flujo de compra, QR, permisos…) |
 | `npm run db:reset` | Borra todo y recarga los datos de demostración (las fechas se recalculan desde **hoy**) |
+| `npm run db:defensa` | Recarga los datos de demostración más el escenario de la defensa (bus con baño, parada por día, cliente de tercera edad) |
 | `npm run docs:api` | Regenera `docs/API.md` |
-| `docker compose up --build` | Alternativa con Docker |
+| `docker compose up -d --build` | Alternativa con Docker (ver `docs/DESPLIEGUE.md`, también para publicarlo en la nube) |
 
 ### Cuentas de demostración (contraseña de todas: `Demo1234!`)
 
 | Rol | Usuario | Qué probar |
 |---|---|---|
 | Cliente | `cliente@rutaec.test` (también `cliente2…4`) | Buscar, comprar, subir comprobante, ver boletos con QR |
-| Oficinista | `oficina.andina@rutaec.test` | Vender en mostrador, validar comprobantes, caja, imprimir |
-| Oficinista 2 | `oficina2.andina@rutaec.test` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Impresora 58 mm |
-| Chofer | `chofer1.andina@rutaec.test` … `chofer7…` | Iniciar viaje, escanear QR, vender en ruta |
-| Ayudante | `ayudante1.andina@rutaec.test` | Escanear (no inicia/finaliza) |
-| Admin cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, frecuencias, hojas de ruta, reportes |
-| Superadmin | `admin@rutaec.test` | Cooperativas, usuarios, marca, reglas, auditoría |
-| Auditor | `auditor@rutaec.test` | Solo lectura de todo |
+| Cliente de tercera edad | `abuela@rutaec.test` (solo con `npm run db:defensa`) | Descuento calculado con la fecha de nacimiento |
+| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
+| Bus | `chofer1.andina@rutaec.test` … `chofer14…` | Iniciar y finalizar el viaje, escanear QR, vender en ruta |
+| Cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, asientos, fotos, frecuencias, hojas de ruta, rutas destacadas, reportes |
+| Administrador | `admin@rutaec.test` | Cooperativas, usuarios y oficinistas, cupo de destacadas, marca, reglas, auditoría |
 
-La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=true`.
+Las cuentas se escriben en la pantalla de ingreso (no hay botones de acceso rápido).
 
 **Casos ya preparados para probar:** una orden de `cliente2` con *comprobante en revisión* (oficina → Pagos por validar), una *reserva para pagar en efectivo* de `cliente3` (Órdenes → Cobrar), boletos de `cliente@` listos con QR, viajes de hoy con ventas para escanear y viajes finalizados con historial/calificaciones para los reportes.
 
@@ -67,28 +73,28 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 - **Mapa de asientos por tramo** (1 o 2 pisos): un asiento puede venderse en tramos que no se solapan (Quito→Ambato y luego Ambato→Cuenca).
 - Reserva temporal tipo cine (4 min, configurable) con cuenta regresiva; al subir el comprobante el tiempo se detiene hasta que el oficinista lo valida; si lo rechazan, hay 10 min de gracia.
 - Pago por **transferencia/depósito** (cuentas de la cooperativa con botón copiar) o **reserva para pagar en efectivo** (60 min).
-- **Boleto con QR**: pantalla completa, PDF A5 y código manual de 10 caracteres. Descuentos por categoría (menor, tercera edad, discapacidad) y recargo por temporada/tipo de asiento.
-- Registro con **cédula ecuatoriana validada**, recuperación de contraseña, notificaciones y correos, calificación de viajes.
+- **Boleto con QR**: pantalla completa, PDF A5 y código manual de 10 caracteres. Descuentos de ley calculados por el servidor (menor, tercera edad, discapacidad) y factor por tipo de asiento (VIP 130 %).
+- Registro con **cédula ecuatoriana validada**, recuperación de contraseña, notificaciones y correos.
 
 **Oficinista**
 - **Punto de venta** con mapa, autocompletado de pasajeros por cédula, cobro con cálculo de cambio y tasa de terminal.
 - **Cola de pagos por validar** con visor del comprobante, aprobar/rechazar con motivo (notifica al cliente).
 - Búsqueda de órdenes (código, cédula, nombre, N.º de boleto, código QR), cobro de reservas, anulación (con permiso) y **reimpresión auditada**.
 - **Caja**: apertura, arqueo, cierre con diferencia e impresión A4. Manifiestos de pasajeros imprimibles.
-- **Impresión en tu impresora**: boleto/nota de venta térmico **58/80 mm** (vista previa + diálogo del sistema), PDF A5 y documentos A4. Ver `docs/IMPRESION.md`.
+- **Impresión en tu impresora**: boleto en PDF A5 con QR y documentos A4 (la impresión térmica 58/80 mm se retiró en la v0.6.0). Ver `docs/IMPRESION.md`.
 
-**Chofer / ayudante**
+**Bus**
 - Lista de viajes, **escáner QR con la cámara** (jsQR) y código manual; resultados *válido / ya usado / otro viaje / anulado / sin pago / inválido* con sonido y vibración; alerta de documento si el pasajero tiene descuento.
 - **Modo sin conexión**: descarga el manifiesto, valida localmente y sincroniza después (gana el escaneo más antiguo).
 - Inicio/fin de viaje, resumen (abordados, *no-show*, retraso), **venta en ruta** con precio acotado (50%–150% de la tarifa) e incidencias.
 
-**Administrador de cooperativa**
+**Cooperativa**
 - Flota (datos, grupos, revisión técnica), **plantillas y editor visual de asientos**, frecuencias con paradas, minutos, km y **matriz de tarifas** (con cálculo proporcional), resolución ANT, días de operación.
 - **Hojas de ruta con rotación automática** (caso del Excel de clase: N buses × F frecuencias → posición "parada" cuando sobran buses; detección de conflictos/descanso; edición manual y publicación que crea los viajes).
-- Viajes del día (asignar bus/chofer/andén, cancelar con notificación a pasajeros), personal, oficinas e impresoras, cuentas bancarias, tipos de asiento, temporadas, reportes (ingresos por día/ruta/canal/método/oficina/categoría, ocupación, *no-show*, CSV), bitácora e incidencias.
+- Viajes del día (asignar bus/chofer/andén, cancelar con notificación a pasajeros), personal, oficinas, cuentas bancarias, tipos de asiento, rutas destacadas, reportes (ingresos por día/ruta/canal/método/oficina/categoría, ocupación, *no-show*, CSV), bitácora e incidencias.
 
-**Superadministrador / auditor**
-- Cooperativas (con su administrador inicial), usuarios, marca (colores, logo, redes sociales, eslogan), reglas de negocio, textos legales y FAQ, temporadas globales, ciudades y terminales, bitácora global y bandeja de correos. El auditor solo lee.
+**Administrador**
+- Cooperativas (con su administrador inicial), usuarios, marca (colores, logo, redes sociales, eslogan), reglas de negocio, textos legales y FAQ, oficinistas de la ventanilla global, cupo de rutas destacadas, ciudades y terminales, bitácora global y bandeja de correos. El auditor solo lee.
 
 ---
 
@@ -107,7 +113,7 @@ El QR contiene `BASE_URL/v/<código>`; al escanearlo con la cámara del celular 
 server/            Node + Express 4 + SQLite (node:sqlite)
   index.js         Servidor, seguridad (helmet/CSP, rate-limit), página pública /v/:codigo
   schema.sql       Esquema (32 tablas)           seed.js  Datos de demostración
-  lib/             util, settings, auth (JWT/RBAC), core (reservas, precios, asientos), rotation, docs (PDF/QR/térmico)
+  lib/             util, settings, auth (JWT/RBAC), core (reservas, precios, asientos), rotation, docs (PDF/QR)
   routes/          public, auth, sales (cliente+oficina+caja), driver, coop, admin
 public/            SPA sin build (HTML + JS vanilla + CSS), PWA (manifest, service worker)
 tests/             Pruebas con node:test (unitarias + API completa)
@@ -121,6 +127,7 @@ docs/              Diseño (PDF), arquitectura, BD, API, Git, roles, demostraci�
 
 ## Trabajo en equipo (Git y GitHub)
 
+- Gobernanza y control de cambios (comité, tipos ITIL y proceso): [`GOVERNANCE.md`](GOVERNANCE.md).
 - Flujo de ramas y pasos para probar la rama de un compañero: [`CONTRIBUTING.md`](CONTRIBUTING.md) y [`docs/FLUJO_GIT.md`](docs/FLUJO_GIT.md).
 - Roles, permisos y cuentas de demostración: [`docs/ROLES_Y_PERMISOS.md`](docs/ROLES_Y_PERMISOS.md) · Guion de la defensa: [`docs/GUIA_DE_DEMOSTRACION.md`](docs/GUIA_DE_DEMOSTRACION.md).
 - Seguimiento: *issues* con código `HU-n` y tablero (GitHub Projects) del repositorio.

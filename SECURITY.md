@@ -26,6 +26,8 @@ Respuesta inicial en **72 horas**; plan de corrección en **7 días** para sever
 - **QR antifraude**: el código contiene un identificador aleatorio de 130 bits + etiqueta **HMAC-SHA256**; es de **un solo uso** (el segundo escaneo se marca "ya usado") y se valida contra el viaje.
 - **Auditoría**: inicios de sesión, ventas, aprobaciones/rechazos de pago, anulaciones, reimpresiones, cierres de caja y cambios de configuración quedan en `audit_logs`.
 - Datos personales (cédula) enmascarados en listados y pantallas del chofer, conforme a la **LOPDP**.
+- Desde la v0.6.0 (HU-41, HU-45) se guardan la fecha de nacimiento y el carné CONADIS para calcular los descuentos de ley. Son datos sensibles: ninguna respuesta del personal los devuelve completos (solo la categoría y el carné enmascarado) y la bitácora de auditoría los guarda como «[protegido]»; la cédula queda con los 4 últimos dígitos (`redact()` en `server/lib/notify.js`).
+- La matriz de autorización (`tests/authz.test.js`, HU-44) comprueba en cada PR que ningún rol gane acceso a rutas de otro dominio.
 
 ## Recomendaciones para producción
 

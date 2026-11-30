@@ -1,6 +1,6 @@
 {
   "name": "rutaec",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "description": "RutaEC - Plataforma web para la gestión y venta de pasajes de transporte interprovincial en Ecuador",
   "main": "server/index.js",
   "license": "MIT",
@@ -13,9 +13,14 @@
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
     "db:reset": "node server/seed.js --reset",
+    "db:defensa": "node server/seed.js --reset --escenario defensa",
+    "db:migrate": "node -e \"require('./server/db')\"",
+    "db:backup": "node scripts/db-backup.js",
+    "db:restore": "node scripts/db-restore.js",
     "test": "node --test",
     "postinstall": "node scripts/postinstall.js",
-    "docs:api": "node scripts/gen-api-doc.js"
+    "docs:api": "node scripts/gen-api-doc.js",
+    "test:authz-matrix": "node scripts/gen-authz-matrix.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
