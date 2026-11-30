@@ -4,7 +4,7 @@ Sistema web (computador y celular, instalable como PWA) para que las cooperativa
 
 Este repositorio implementa el **Documento de Diseño v1** (`docs/RutaEC_Documento_de_Diseno_v1.pdf`) y el proyecto de segundo parcial de UTA (base de datos + sitio web + datos de clase de buses/rotación + boleto tipo *wallet* con QR).
 
-> ✅ Listo para probar: al primer arranque se crea la base de datos con **3 cooperativas, 17 buses, 16 frecuencias, ~460 viajes, miles de boletos de ejemplo y 79 usuarios**.
+> ✅ Listo para probar: al primer arranque se crea la base de datos con **4 cooperativas, 25 buses, 20 frecuencias, ~580 viajes, miles de boletos de ejemplo y 93 usuarios**. Entre hoy y dentro de 14 días hay viaje entre cualquier par de ciudades.
 
 ---
 
@@ -40,7 +40,7 @@ Otros comandos:
 | `npm run db:reset` | Borra todo y recarga los datos de demostración (las fechas se recalculan desde **hoy**) |
 | `npm run db:defensa` | Recarga los datos de demostración más el escenario de la defensa (bus con baño, parada por día, cliente de tercera edad) |
 | `npm run docs:api` | Regenera `docs/API.md` |
-| `docker compose up --build` | Alternativa con Docker |
+| `docker compose up -d --build` | Alternativa con Docker (ver `docs/DESPLIEGUE.md`, también para publicarlo en la nube) |
 
 ### Cuentas de demostración (contraseña de todas: `Demo1234!`)
 
@@ -48,13 +48,12 @@ Otros comandos:
 |---|---|---|
 | Cliente | `cliente@rutaec.test` (también `cliente2…4`) | Buscar, comprar, subir comprobante, ver boletos con QR |
 | Cliente de tercera edad | `abuela@rutaec.test` (solo con `npm run db:defensa`) | Descuento calculado con la fecha de nacimiento |
-| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina2.andina@…` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
-| Bus (chofer) | `chofer1.andina@rutaec.test` … `chofer7…` | Iniciar viaje, escanear QR, vender en ruta |
-| Bus (ayudante) | `ayudante1.andina@rutaec.test` | Escanear (no inicia ni finaliza) |
+| Oficinista (ventanilla global) | `oficina.andina@rutaec.test` · `oficina.costaazul@…` · `oficina.sierraverde@…` | Vender boletos de **todas** las cooperativas, validar comprobantes, caja, imprimir |
+| Bus | `chofer1.andina@rutaec.test` … `chofer14…` | Iniciar y finalizar el viaje, escanear QR, vender en ruta |
 | Cooperativa | `gerente.andina@rutaec.test` · `gerente.costaazul@…` · `gerente.sierraverde@…` | Flota, asientos, fotos, frecuencias, hojas de ruta, rutas destacadas, reportes |
 | Administrador | `admin@rutaec.test` | Cooperativas, usuarios y oficinistas, cupo de destacadas, marca, reglas, auditoría |
 
-La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=true`.
+Las cuentas se escriben en la pantalla de ingreso (no hay botones de acceso rápido).
 
 **Casos ya preparados para probar:** una orden de `cliente2` con *comprobante en revisión* (oficina → Pagos por validar), una *reserva para pagar en efectivo* de `cliente3` (Órdenes → Cobrar), boletos de `cliente@` listos con QR, viajes de hoy con ventas para escanear y viajes finalizados con historial/calificaciones para los reportes.
 
@@ -77,7 +76,7 @@ La pantalla de ingreso muestra botones de acceso rápido mientras `DEMO_MODE=tru
 - **Caja**: apertura, arqueo, cierre con diferencia e impresión A4. Manifiestos de pasajeros imprimibles.
 - **Impresión en tu impresora**: boleto en PDF A5 con QR y documentos A4 (la impresión térmica 58/80 mm se retiró en la v0.6.0). Ver `docs/IMPRESION.md`.
 
-**Bus (chofer / ayudante)**
+**Bus**
 - Lista de viajes, **escáner QR con la cámara** (jsQR) y código manual; resultados *válido / ya usado / otro viaje / anulado / sin pago / inválido* con sonido y vibración; alerta de documento si el pasajero tiene descuento.
 - **Modo sin conexión**: descarga el manifiesto, valida localmente y sincroniza después (gana el escaneo más antiguo).
 - Inicio/fin de viaje, resumen (abordados, *no-show*, retraso), **venta en ruta** con precio acotado (50%–150% de la tarifa) e incidencias.

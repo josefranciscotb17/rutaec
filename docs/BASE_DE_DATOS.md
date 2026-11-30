@@ -36,7 +36,7 @@ erDiagram
 |---|---|
 | Configuración | `settings` (clave/valor JSON: marca, reglas, textos legales) |
 | Geografía | `provinces`, `cities`, `terminals` |
-| Organización | `cooperatives`, `offices`, `bank_accounts`, `users` (5 roles: SUPERADMIN, COOP_ADMIN, OFFICE, BUS con `crew_position`, CLIENT) |
+| Organización | `cooperatives`, `offices`, `bank_accounts`, `users` (5 roles: SUPERADMIN, COOP_ADMIN, OFFICE, BUS, CLIENT; `crew_position` se conserva por el esquema, pero Bus es un solo rol desde HU-51) |
 | Flota | `bus_groups`, `buses` (`has_bathroom`), `seat_types`, `seat_templates` (`has_bathroom`, `locked`), `bus_seats` (`kind`), `bus_photos` |
 | Operación | `frequencies`, `frequency_stops`, `fares`, `season_rules`, `route_sheets`, `route_sheet_entries`, `trips` |
 | Ventas | `passengers`, `orders`, `tickets`, `payments`, `cash_sessions`, `print_jobs` |
@@ -54,6 +54,8 @@ erDiagram
 - `bus_seats.kind` (migración 004): `NORMAL`, `VIP`, `DISCAPACIDAD`, `TRIPULACION` o `BLOQUEADO`; los dos últimos tienen `sellable = 0`. Los asientos 1 y 2 son del chofer y el copiloto: la numeración de pasajeros empieza en 3. Con `has_bathroom` el generador quita los 2 últimos asientos del piso 1.
 - Con boletos vigentes en un bus se puede cambiar el `kind` de sus asientos, pero no agregar ni quitar asientos (no se renumera un boleto ya impreso).
 - `featured_routes` y `cooperatives.featured_limit` (migración 006): la cooperativa destaca frecuencias dentro del cupo que fija el Administrador; un disparador impide superar el cupo.
+- `featured_purchases` (migración 010, HU-51): compras de espacios para rutas destacadas (espacios, valor, vigencia). El cupo `featured_limit` es la suma de los espacios de las compras vigentes; al vencer una compra se quitan las destacadas que sobran.
+- `cash_refunds` y `tickets.voided_at` (migración 009, HU-51): devoluciones en efectivo al anular boletos, descontadas del efectivo esperado de la caja.
 - `tickets.boarding_ord` y `scan_events.stop_ord` (migración 008): parada real donde subió el pasajero en una venta en ruta y parada donde se escaneó el boleto.
 - `bus_photos`: galería de hasta 6 fotos por bus; `buses.photo` se conserva como portada.
 - Todo bus pertenece a un grupo de su misma cooperativa (disparadores `buses_group_ins` y `buses_group_upd`).
@@ -76,7 +78,7 @@ Ejemplo: tarifa $10,00 en asiento VIP para tercera edad = $10,00 × 1,30 × 0,50
 
 ## Datos de demostración
 
-`server/seed.js` (determinista: PRNG con semilla fija) crea geografía de 12 provincias y 14 ciudades con sus terminales, 3 cooperativas ficticias, buses con asientos (1 y 2 pisos, VIP), frecuencias con paradas y tarifas, hoja de ruta de 29 días (hoy −14 a hoy +14) con rotación y viajes, ventas históricas repartidas en el tiempo y casos específicos de prueba. **Las fechas se calculan respecto al día en que se ejecuta**, por eso el `.zip` no incluye la base: se genera al primer arranque (`npm run db:reset` la regenera).
+`server/seed.js` (determinista: PRNG con semilla fija) crea geografía de 12 provincias y 14 ciudades con sus terminales, 4 cooperativas ficticias (una de ellas, Ruta Nacional, con dos recorridos de ida y vuelta por las 14 ciudades para que toda pareja origen–destino tenga viaje), buses con asientos (1 y 2 pisos, VIP), frecuencias con paradas y tarifas, hoja de ruta de 29 días (hoy −14 a hoy +14) con rotación y viajes, ventas históricas repartidas en el tiempo y casos específicos de prueba. **Las fechas se calculan respecto al día en que se ejecuta**, por eso el `.zip` no incluye la base: se genera al primer arranque (`npm run db:reset` la regenera).
 
 ## Migración a PostgreSQL (recomendada para producción)
 

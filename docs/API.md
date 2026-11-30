@@ -69,23 +69,23 @@
 | `GET` | `/api/office/dashboard` | Oficinista / Admin coop |
 | `GET` | `/api/manifest/:tripId` | Oficinista / Admin coop |
 
-## Bus (chofer / ayudante)
+## Bus
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| `GET` | `/api/driver/trips` | Bus (chofer / ayudante) |
-| `GET` | `/api/driver/history` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/trips/:id/start` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/trips/:id/finish` | Bus (chofer / ayudante) |
-| `GET` | `/api/driver/trips/:id/summary` | Bus (chofer / ayudante) |
-| `GET` | `/api/driver/trips/:id/manifest` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/scan` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/scans/batch` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/trips/:id/alight` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/sale` | Bus (chofer / ayudante) |
-| `GET` | `/api/driver/trips/:id/current-stop` | Bus (chofer / ayudante) |
-| `GET` | `/api/driver/trips/:id/free-seats` | Bus (chofer / ayudante) |
-| `POST` | `/api/driver/trips/:id/incident` | Bus (chofer / ayudante) |
+| `GET` | `/api/driver/trips` | Bus |
+| `GET` | `/api/driver/history` | Bus |
+| `POST` | `/api/driver/trips/:id/start` | Bus |
+| `POST` | `/api/driver/trips/:id/finish` | Bus |
+| `GET` | `/api/driver/trips/:id/summary` | Bus |
+| `GET` | `/api/driver/trips/:id/manifest` | Bus |
+| `POST` | `/api/driver/scan` | Bus |
+| `POST` | `/api/driver/scans/batch` | Bus |
+| `POST` | `/api/driver/trips/:id/alight` | Bus |
+| `POST` | `/api/driver/sale` | Bus |
+| `GET` | `/api/driver/trips/:id/current-stop` | Bus |
+| `GET` | `/api/driver/trips/:id/free-seats` | Bus |
+| `POST` | `/api/driver/trips/:id/incident` | Bus |
 
 ## Cooperativa
 
@@ -94,6 +94,7 @@
 | `GET` | `/api/coop/profile` | Cooperativa |
 | `PUT` | `/api/coop/profile` | Cooperativa |
 | `POST` | `/api/coop/logo` | Cooperativa |
+| `PUT` | `/api/coop/bus-groups/:id/buses` | Cooperativa |
 | `GET` | `/api/coop/users` | Cooperativa |
 | `POST` | `/api/coop/users` | Cooperativa |
 | `PUT` | `/api/coop/users/:id` | Cooperativa |
@@ -163,7 +164,9 @@
 | `POST` | `/api/admin/logo` | Administrador |
 | `GET` | `/api/admin/cooperatives` | Administrador |
 | `POST` | `/api/admin/cooperatives` | Administrador |
-| `PUT` | `/api/admin/cooperatives/:id/featured-limit` | Administrador |
+| `GET` | `/api/admin/cooperatives/:id/featured-purchases` | Administrador |
+| `POST` | `/api/admin/cooperatives/:id/featured-purchases` | Administrador |
+| `DELETE` | `/api/admin/featured-purchases/:id` | Administrador |
 | `PUT` | `/api/admin/cooperatives/:id` | Administrador |
 | `GET` | `/api/admin/geo` | Administrador |
 | `POST` | `/api/admin/cities` | Administrador |

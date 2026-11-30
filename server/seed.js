@@ -77,9 +77,11 @@ async function run({ force = false } = {}) {
 
     /* ---- Cooperativas ---- */
     const COOPS = [
-      { key: 'andina', name: 'Cooperativa de Transportes Andina Express', short: 'Andina Express', ruc: '1790012345001', color: '#134074', phone: '02 380 1000', city: 'Quito', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco Pichincha', 'Ahorros', '2200123456', 'Cooperativa Andina Express', '1790012345001'], bank2: ['Banco del Pacífico', 'Corriente', '7456123', 'Cooperativa Andina Express', '1790012345001'], nbuses: 7, plates: 'PBA', tpl: 'doble' },
-      { key: 'costaazul', name: 'Compañía de Transportes Costa Azul', short: 'Costa Azul', ruc: '1391234567001', color: '#0A7E8C', phone: '05 262 4000', city: 'Manta', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Manta', office2T: TM, bank: ['Banco Guayaquil', 'Ahorros', '0034567812', 'Costa Azul Transportes S.A.', '1391234567001'], bank2: ['Produbanco', 'Ahorros', '12034567890', 'Costa Azul Transportes S.A.', '1391234567001'], nbuses: 5, plates: 'MBA', tpl: 'simple' },
-      { key: 'sierraverde', name: 'Cooperativa de Transportes Sierra Verde', short: 'Sierra Verde', ruc: '0190456789001', color: '#2E7D32', phone: '07 410 2000', city: 'Cuenca', office: 'Oficina Terminal Guayaquil', officeT: TG, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco del Austro', 'Ahorros', '1203456789', 'Cooperativa Sierra Verde', '0190456789001'], bank2: ['Banco Pichincha', 'Corriente', '3100456789', 'Cooperativa Sierra Verde', '0190456789001'], nbuses: 5, plates: 'ABC', tpl: 'simple' },
+      { key: 'andina', name: 'Cooperativa de Transportes Andina Express', short: 'Andina Express', ruc: '1790012345001', color: '#134074', phone: '0993801000', city: 'Quito', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco Pichincha', 'Ahorros', '2200123456', 'Cooperativa Andina Express', '1790012345001'], bank2: ['Banco del Pacífico', 'Corriente', '7456123', 'Cooperativa Andina Express', '1790012345001'], nbuses: 7, plates: 'PBA', tpl: 'doble' },
+      { key: 'costaazul', name: 'Compañía de Transportes Costa Azul', short: 'Costa Azul', ruc: '1391234567001', color: '#0A7E8C', phone: '0992624000', city: 'Manta', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Manta', office2T: TM, bank: ['Banco Guayaquil', 'Ahorros', '0034567812', 'Costa Azul Transportes S.A.', '1391234567001'], bank2: ['Produbanco', 'Ahorros', '12034567890', 'Costa Azul Transportes S.A.', '1391234567001'], nbuses: 5, plates: 'MBA', tpl: 'simple' },
+      { key: 'sierraverde', name: 'Cooperativa de Transportes Sierra Verde', short: 'Sierra Verde', ruc: '0190456789001', color: '#2E7D32', phone: '0994102000', city: 'Cuenca', office: 'Oficina Terminal Guayaquil', officeT: TG, office2: 'Oficina Terminal Cuenca', office2T: TC, bank: ['Banco del Austro', 'Ahorros', '1203456789', 'Cooperativa Sierra Verde', '0190456789001'], bank2: ['Banco Pichincha', 'Corriente', '3100456789', 'Cooperativa Sierra Verde', '0190456789001'], nbuses: 5, plates: 'ABC', tpl: 'simple' },
+      // HU-51: cooperativa con dos recorridos nacionales que pasan por las 14 ciudades, para que cualquier origen y destino tenga viaje
+      { key: 'nacional', name: 'Cooperativa de Transportes Ruta Nacional', short: 'Ruta Nacional', ruc: '1791234567001', color: '#6A1B9A', phone: '0996003000', city: 'Quito', office: 'Oficina Terminal Quitumbe', officeT: TQ, office2: 'Oficina Terminal Guayaquil', office2T: TG, bank: ['Produbanco', 'Corriente', '02005123456', 'Cooperativa Ruta Nacional', '1791234567001'], bank2: ['Banco Pichincha', 'Ahorros', '2201987654', 'Cooperativa Ruta Nacional', '1791234567001'], nbuses: 8, plates: 'PNA', tpl: 'simple' },
     ];
     const FREQS = {
       andina: [
@@ -98,6 +100,13 @@ async function run({ force = false } = {}) {
         [TG, TMA, '09:00', 180, [[TG, 0, 0], [TMA, 180, 190]], 550],
       ],
     };
+    // Recorrido nacional (HU-51): [terminal, km acumulados]; el minuto de cada parada sale de los km (unos 100 km/h).
+    // Ida y vuelta, a las 05:00 y a las 17:00: toda pareja de ciudades queda cubierta en los dos sentidos.
+    // Orden ida → vuelta → ida → vuelta: la rotación avanza una posición por día, así cada bus sale del extremo al que llegó.
+    const NAC = [[TIB, 0], [TQ, 115], [TL, 205], [TA, 250], [term['Terminal Terrestre Baños'], 290], [TR, 350], [TC, 600], [term['Terminal Terrestre Reina del Cisne'], 810], [TMA, 1050], [TG, 1240], [TP, 1440], [TM, 1480], [term['Terminal Terrestre Esmeraldas'], 1880], [TSD, 2065]];
+    const nacStops = (list) => { const k0 = list[0][1]; return list.map(([t, km]) => [t, Math.round(Math.abs(km - k0) * 0.6), Math.abs(km - k0)]); };
+    const NAC_IDA = nacStops(NAC), NAC_VUELTA = nacStops([...NAC].reverse()), NAC_MIN = NAC_IDA[NAC_IDA.length - 1][1];
+    FREQS.nacional = [['05:00', NAC_IDA], ['05:00', NAC_VUELTA], ['17:00', NAC_IDA], ['17:00', NAC_VUELTA]].map(([hh, st]) => [st[0][0], st[st.length - 1][0], hh, NAC_MIN, st, 3500]);
     const AMEN = [['Aire acondicionado', 'WiFi', 'Baño', 'Pantallas'], ['Aire acondicionado', 'Baño', 'Cargadores USB'], ['Baño', 'Música', 'Cargadores USB']];
     const CH = ['Hino', 'Mercedes-Benz', 'Volvo', 'Scania', 'Volkswagen'], BO = ['Busscar', 'Marcopolo', 'Varma', 'Picasso', 'Metrobus'];
     const ctx = {};
@@ -127,10 +136,11 @@ async function run({ force = false } = {}) {
       const mk = (email, nom, ape, role, extra) => user(email, nom, ape, role, { coop: cid, ...extra });
       mk(`gerente.${C.key}@rutaec.test`, 'Gerente', C.short, 'COOP_ADMIN');
       user(`oficina.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE', { void: true }); // ventanilla global (HU-48): sin cooperativa
-      user(`oficina2.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'OFFICE');
-      for (let i = 1; i <= C.nbuses; i++) {
-        staff.drivers.push({ id: mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', license: 'E' + (1000000 + i * 1111 + cid), licExp: addDays(T, i === 2 ? 20 : 400) }) });
-        staff.assistants.push({ id: mk(`ayudante${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'AYUDANTE' }) });
+      // HU-51: un solo rol Bus. Dos tripulantes por bus (el segundo acompaña); crew_position queda en CHOFER por el CHECK de la migración 002
+      for (let i = 1; i <= C.nbuses * 2; i++) {
+        const ced = newCedula(); // HU-51: la licencia de conducir en Ecuador es el número de cédula
+        const id = mk(`chofer${i}.${C.key}@rutaec.test`, pick(NOMBRES), pick(APELLIDOS), 'BUS', { crew: 'CHOFER', cedula: ced, license: ced, licExp: addDays(T, i === 2 ? 20 : 400) });
+        (i <= C.nbuses ? staff.drivers : staff.assistants).push({ id });
       }
       // Frecuencias + tarifas
       const fids = [];
@@ -143,7 +153,9 @@ async function run({ force = false } = {}) {
         fids.push({ id: fid, depart_time: hh, days: '1111111', duration_min: dur });
       }
       // Rutas destacadas (HU-40): la primera cooperativa tiene cupo 2 y una ruta ya destacada
-      if (C === COOPS[0]) { db.prepare('UPDATE cooperatives SET featured_limit=2 WHERE id=?').run(cid); ins('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)', cid, fids[0].id); }
+      if (C === COOPS[0]) { // HU-51: el cupo sale de una compra de espacios al Administrador
+        ins('INSERT INTO featured_purchases(coop_id,slots,amount_cents,starts_on,ends_on,note,created_at) VALUES(?,?,?,?,?,?,?)', cid, 2, 6000, addDays(T, -10), addDays(T, 80), 'Paquete de 2 espacios por 3 meses', nowLocal());
+        db.prepare('UPDATE cooperatives SET featured_limit=2 WHERE id=?').run(cid); ins('INSERT INTO featured_routes(coop_id,frequency_id) VALUES(?,?)', cid, fids[0].id); }
       // Hoja de ruta (rotación) de hace 3 días a 14 días y viajes
       const start = addDays(T, -14), end = addDays(T, 14);
       const rot = generateRotation({ buses, frequencies: fids, start, end, drivers: staff.drivers, assistants: staff.assistants });
@@ -159,7 +171,7 @@ async function run({ force = false } = {}) {
     }
 
     /* ---- Ventas de demostración ---- */
-    const officeUser = (key, n = 1) => db.prepare('SELECT * FROM users WHERE email=?').get(`oficina${n === 2 ? '2' : ''}.${key}@rutaec.test`);
+    const officeUser = (key) => db.prepare('SELECT * FROM users WHERE email=?').get(`oficina.${key}@rutaec.test`);
     const sessions = {};
     for (const C of COOPS) { const u = officeUser(C.key); sessions[C.key] = ins('INSERT INTO cash_sessions(user_id,office_id,opened_at,opening_cents) VALUES(?,?,?,5000)', u.id, u.office_id, `${T} 06:00:00`); }
 
@@ -271,7 +283,7 @@ function defensa() {
     st.forEach((s) => db.prepare('INSERT INTO frequency_stops(frequency_id,ord,terminal_id,minutes,km,days) VALUES(?,?,?,?,?,?)').run(fid, s.ord, s.terminal_id, s.minutes, s.km, s.days));
     autoFares(st, 600).forEach((f) => db.prepare('INSERT INTO fares(frequency_id,from_ord,to_ord,price_cents) VALUES(?,?,?,?)').run(fid, f.from_ord, f.to_ord, f.price_cents));
     // Los próximos 7 días esa frecuencia la hace el bus 50
-    const drv = one("SELECT id FROM users WHERE email='chofer1.andina@rutaec.test'").id, ayu = one("SELECT id FROM users WHERE email='ayudante1.andina@rutaec.test'").id;
+    const drv = one("SELECT id FROM users WHERE email='chofer1.andina@rutaec.test'").id, ayu = one("SELECT id FROM users WHERE email='chofer2.andina@rutaec.test'").id;
     let moved = 0;
     for (let d = 1; d <= 7; d++) { db.prepare("INSERT INTO trips(frequency_id,bus_id,date,depart_at,driver_id,assistant_id,platform,status) VALUES(?,?,?,?,?,?,'12','PROGRAMADO')").run(fid, bus, addDays(T, d), `${addDays(T, d)} 15:30:00`, drv, ayu); moved++; }
     // 3. Colores secundarios y redes de las cooperativas (HU-38)

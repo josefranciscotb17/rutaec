@@ -69,3 +69,24 @@ test('parada actual según la hora (HU-42)', () => {
   assert.equal(currentStop(trip, '2026-11-25 09:10:00'), 1);
   assert.equal(currentStop(trip, '2026-11-25 12:00:00'), 2, 'nunca devuelve el destino');
 });
+
+test('reglas de validación de datos (HU-51)', () => {
+  const u = require('../server/lib/util');
+  assert.ok(u.validPhone('0991234567')); assert.ok(u.validPhone('099 123 4567'));
+  for (const bad of ['022345678', '02 380 1000', '099123456', '09912345678', '+593991234567', '1991234567', 'abc']) assert.ok(!u.validPhone(bad), bad);
+  assert.ok(u.validName('María José')); assert.ok(u.validName("D'Alembert-Ñúñez"));
+  for (const bad of ['A', 'Juan2', 'x@y', '']) assert.ok(!u.validName(bad), bad);
+  assert.ok(u.validUrl('https://facebook.com/rutaec')); assert.ok(!u.validUrl('facebook')); assert.ok(!u.validUrl('javascript:alert(1)'));
+  assert.ok(u.validAccount('2200123456')); assert.ok(!u.validAccount('22-ABC')); assert.ok(!u.validAccount('123'));
+});
+
+test('validaciones sin expresiones regulares vulnerables (ReDoS, CodeQL) (HU-51)', () => {
+  const u = require('../server/lib/util');
+  const evil = 'http://' + '!.'.repeat(50000) + ' ', evilMail = 'a@' + '!.'.repeat(50000) + '@';
+  const t0 = Date.now(); assert.equal(u.validUrl(evil), false); assert.equal(u.validEmail(evilMail), false);
+  assert.ok(Date.now() - t0 < 200, 'responde al instante con entradas maliciosas');
+  for (const ok of ['https://facebook.com/rutaec', 'http://www.instagram.com/x?y=1', 'https://tiktok.com/@rutaec']) assert.ok(u.validUrl(ok), ok);
+  for (const bad of ['facebook', 'https://', 'https://localhost', 'ftp://a.com', 'https://a..com', 'https://exa mple.com']) assert.ok(!u.validUrl(bad), bad);
+  for (const ok of ['ana@example.com', 'a.b+c@sub.dominio.ec']) assert.ok(u.validEmail(ok), ok);
+  for (const bad of ['', 'ana', 'ana@', '@x.com', 'ana@x', 'a@b@c.com', 'ana @x.com', 'ana@x..com']) assert.ok(!u.validEmail(bad), bad);
+});

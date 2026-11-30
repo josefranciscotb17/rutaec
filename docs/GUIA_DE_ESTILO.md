@@ -29,7 +29,7 @@ Reglas cortas para que todas las pantallas y mensajes de RutaEC se lean igual. S
 | SUPERADMIN | Administrador |
 | COOP_ADMIN | Cooperativa |
 | OFFICE | Oficinista |
-| BUS (CHOFER / AYUDANTE) | Bus (chofer) / Bus (ayudante) |
+| BUS | Bus |
 | CLIENT | Cliente |
 
 ## Validación de formularios

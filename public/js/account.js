@@ -1,13 +1,12 @@
 /* Cuenta: ingreso, registro, compras, boletos, perfil y páginas informativas */
 'use strict';
-const DEMO = [['cliente@rutaec.test', 'Cliente'], ['oficina.andina@rutaec.test', 'Oficinista (Andina Express)'], ['chofer1.andina@rutaec.test', 'Chofer'], ['ayudante1.andina@rutaec.test', 'Ayudante'], ['gerente.andina@rutaec.test', 'Cooperativa'], ['admin@rutaec.test', 'Administrador']];
 
 route('/login', async (p, q) => {
   if (App.user) return go(q.next || HOME[App.user.role]);
   paint(view(), html`<div style="max-width:430px;margin:20px auto"><div class="card"><h1>Ingresar</h1><form data-submit="doLogin"><input type="hidden" name="next" value="${q.next || ''}">
     <div class="field"><label>Correo o cédula</label><input name="email" autocomplete="username" required autofocus></div><div class="field"><label>Contraseña</label><input type="password" name="password" autocomplete="current-password" required></div>
     <button class="btn block lg">Ingresar</button></form><div class="row spread mt small"><a href="#/forgot">¿Olvidaste tu contraseña?</a><a href="#/register">Crear cuenta</a></div></div>
-    ${App.cfg.demo ? html`<div class="card flat mt"><b class="small">Cuentas de demostración</b> <span class="small muted">(contraseña <span class="mono">Demo1234!</span>)</span><div class="row mt">${DEMO.map(([e, l]) => html`<button class="btn sm sec" data-act="demoLogin" data-e="${e}">${l}</button>`)}</div></div>` : ''}</div>`);
+    </div>`);
 });
 async function afterLogin(r, next) {
   setSession(r.token, r.user); await refreshUser(); shellKey = '';
@@ -15,7 +14,6 @@ async function afterLogin(r, next) {
   go(next || HOME[App.user.role]);
 }
 App.A.doLogin = async (f) => { const o = formObj(f); await guard($('button', f), async () => afterLogin(await api('/auth/login', { method: 'POST', body: { email: o.email, password: o.password } }), o.next)); };
-App.A.demoLogin = async (el) => guard(el, async () => afterLogin(await api('/auth/login', { method: 'POST', body: { email: el.dataset.e, password: 'Demo1234!' } }), parseHash().q.next));
 
 route('/register', async () => {
   paint(view(), html`<div style="max-width:620px;margin:10px auto"><div class="card"><h1>Crear cuenta</h1><form data-submit="doRegister"><div class="frm">
@@ -82,7 +80,7 @@ App.A.changePass = async (f) => guard($('button', f), async () => { await api('/
 route('/help', async () => {
   const c = App.cfg;
   paint(view(), html`<div style="max-width:800px;margin:auto"><h1>Ayuda y preguntas frecuentes</h1>${(c.faq || []).map(([q, a]) => html`<details class="card"><summary><b>${q}</b></summary><p>${a}</p></details>`)}
-    <div class="card mt"><h3>Contáctanos</h3><p>${c.support_email} · ${c.support_phone}<br><span class="muted small">${c.support_hours}</span></p>${c.whatsapp ? html`<a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/${c.whatsapp}">WhatsApp</a>` : ''}</div>
+    <div class="card mt"><h3>Contáctanos</h3><p>${c.support_email} · ${c.support_phone}<br><span class="muted small">${c.support_hours}</span></p>${c.whatsapp ? html`<a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/${waNum(c.whatsapp)}">WhatsApp</a>` : ''}</div>
     <div class="card"><h3>Verifica un boleto</h3><p class="small muted">Pega el código del boleto (o el enlace del QR) para comprobar si es válido.</p><form data-submit="verifyCode" class="row"><input name="code" class="grow" placeholder="Código" required><button class="btn">Verificar</button></form><div id="vres" class="mt"></div></div></div>`);
 });
 App.A.verifyCode = async (f) => { const c = formObj(f).code.replace(/^.*\/v\//, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); const r = await api('/verify/' + c); paint($('#vres'), r.valid ? html`<div class="alert ok"><b>Boleto válido</b><br>${r.coop} · ${r.route} · ${r.depart_at} · asiento ${r.seat}</div>` : html`<div class="alert err"><b>No válido</b> ${r.reason || ''}</div>`); };

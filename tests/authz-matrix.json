@@ -2,6 +2,9 @@
  "DELETE /api/admin/cities/:id": [
   "SUPERADMIN"
  ],
+ "DELETE /api/admin/featured-purchases/:id": [
+  "SUPERADMIN"
+ ],
  "DELETE /api/admin/terminals/:id": [
   "SUPERADMIN"
  ],
@@ -39,6 +42,9 @@
   "SUPERADMIN"
  ],
  "GET /api/admin/cooperatives": [
+  "SUPERADMIN"
+ ],
+ "GET /api/admin/cooperatives/:id/featured-purchases": [
   "SUPERADMIN"
  ],
  "GET /api/admin/email-log": [
@@ -272,6 +278,9 @@
  "POST /api/admin/cooperatives": [
   "SUPERADMIN"
  ],
+ "POST /api/admin/cooperatives/:id/featured-purchases": [
+  "SUPERADMIN"
+ ],
  "POST /api/admin/logo": [
   "SUPERADMIN"
  ],
@@ -440,9 +449,6 @@
  "PUT /api/admin/cooperatives/:id": [
   "SUPERADMIN"
  ],
- "PUT /api/admin/cooperatives/:id/featured-limit": [
-  "SUPERADMIN"
- ],
  "PUT /api/admin/settings": [
   "SUPERADMIN"
  ],
@@ -463,6 +469,9 @@
   "COOP_ADMIN"
  ],
  "PUT /api/coop/bus-groups/:id": [
+  "COOP_ADMIN"
+ ],
+ "PUT /api/coop/bus-groups/:id/buses": [
   "COOP_ADMIN"
  ],
  "PUT /api/coop/buses/:id": [

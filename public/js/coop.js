@@ -9,22 +9,27 @@ function fieldHtml(f, v) {
   const val = v == null ? (f.def ?? '') : v, req = f.required ? raw('required') : '', cls = f.full ? 'full' : '';
   let input;
   if (f.type === 'select') input = html`<select name="${f.name}" ${req}>${f.empty ? html`<option value="">${f.empty}</option>` : ''}${(f.options || []).map((o) => html`<option value="${o[0]}" ${String(o[0]) === String(val) ? raw('selected') : ''}>${o[1]}</option>`)}</select>`;
+  else if (f.type === 'checks') { // varias opciones marcables (p. ej. los buses de un grupo)
+    const on = (Array.isArray(val) ? val : []).map(String);
+    input = html`<div class="row" style="flex-wrap:wrap;gap:6px 18px">${(f.options || []).length ? f.options.map((o) => html`<label style="font-weight:400"><input type="checkbox" name="${f.name}" value="${o[0]}" ${on.includes(String(o[0])) ? raw('checked') : ''}> ${o[1]}</label>`) : html`<span class="small muted">${f.none || 'Sin opciones'}</span>`}</div>`;
+  }
   else if (f.type === 'checkbox') return html`<div class="${cls}"><label><input type="checkbox" name="${f.name}" ${val === 1 || val === true || val === '1' ? raw('checked') : ''}> ${f.label}</label></div>`;
   else if (f.type === 'textarea') input = html`<textarea name="${f.name}" rows="3" ${req}>${val}</textarea>`;
-  else input = html`<input name="${f.name}" type="${f.type || 'text'}" value="${val}" ${f.step ? raw(`step="${f.step}"`) : ''} ${f.min != null ? raw(`min="${f.min}"`) : ''} ${f.max != null ? raw(`max="${f.max}"`) : ''} ${f.maxlength ? raw(`maxlength="${f.maxlength}"`) : ''} ${f.ph ? raw(`placeholder="${esc(f.ph)}"`) : ''} ${req}>`;
+  else input = html`<input name="${f.name}" type="${f.type || 'text'}" value="${val}" ${f.step ? raw(`step="${f.step}"`) : ''} ${f.min != null ? raw(`min="${f.min}"`) : ''} ${f.max != null ? raw(`max="${f.max}"`) : ''} ${f.maxlength ? raw(`maxlength="${f.maxlength}"`) : ''} ${f.ph ? raw(`placeholder="${esc(f.ph)}"`) : ''} ${f.pattern ? raw(`pattern="${esc(f.pattern)}" inputmode="numeric"`) : ''} ${f.title ? raw(`title="${esc(f.title)}"`) : ''} ${req}>`;
   return html`<div class="${cls}"><label>${f.label}</label>${input}${f.hint ? html`<div class="small muted">${f.hint}</div>` : ''}</div>`;
 }
 async function crudRender(box, spec) {
   CR[spec.key] = spec;
   if (spec.load) spec.ctx = await spec.load();
   spec.rows = await api(spec.url);
-  const w = canWrite() && spec.write !== false;
-  paint(box, html`<div class="card">${spec.title ? html`<div class="row spread mb"><h2 style="margin:0">${spec.title}</h2>${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
+  const w = (spec.canWrite ? spec.canWrite() : canWrite()) && spec.write !== false;
+  // El botón «+ Nuevo» se muestra aunque la tabla no tenga título (Cooperativas, Flota y Personal no lo tienen)
+  paint(box, html`<div class="card">${spec.title || w ? html`<div class="row spread mb">${spec.title ? html`<h2 style="margin:0">${spec.title}</h2>` : html`<span></span>`}${w ? html`<button class="btn sm" data-act="crNew" data-k="${spec.key}">+ ${spec.newLabel || 'Nuevo'}</button>` : ''}</div>` : ''}
     ${spec.rows.length ? tbl([...spec.cols.map((c) => c[0]), ''], spec.rows.map((r) => html`<tr>${spec.cols.map((c) => html`<td>${c[1](r, spec.ctx)}</td>`)}<td class="right nowrap">${spec.extra ? spec.extra(r) : ''}${w ? html`<button class="btn sm sec" data-act="crEdit" data-k="${spec.key}" data-id="${r.id}">Editar</button> ${spec.del === false ? '' : html`<button class="btn sm err" data-act="crDel" data-k="${spec.key}" data-id="${r.id}">✕</button>`}` : ''}</td></tr>`)) : empty(spec.emptyMsg || 'Sin registros todavía.')}</div>`);
 }
 function crudForm(k, id) {
   const s = CR[k], row = id ? s.rows.find((r) => String(r.id) === String(id)) : null, fields = typeof s.fields === 'function' ? s.fields(s.ctx, row) : s.fields;
-  modal((row ? 'Editar ' : 'Nuevo ') + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
+  modal(row ? 'Editar ' + (s.single || 'registro') : s.newLabel || 'Nuevo ' + (s.single || 'registro'), html`<form data-submit="crSave" data-k="${k}" data-id="${id || ''}"><div class="frm">${fields.map((f) => fieldHtml(f, row ? row[f.name] : undefined))}</div><div class="row mt"><button class="btn">Guardar</button><button type="button" class="btn ghost" data-act="closeModal">Cancelar</button></div></form>`, { wide: s.wide });
 }
 App.A.crNew = (el) => crudForm(el.dataset.k);
 App.A.crEdit = (el) => crudForm(el.dataset.k, el.dataset.id);
@@ -32,7 +37,8 @@ App.A.crSave = async (f) => {
   const s = CR[f.dataset.k], id = f.dataset.id, fields = typeof s.fields === 'function' ? s.fields(s.ctx, null) : s.fields, o = formObj(f), body = {};
   for (const fl of fields) {
     const v = o[fl.name];
-    if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
+    if (fl.type === 'checks') body[fl.name] = [...f.querySelectorAll(`input[name="${fl.name}"]:checked`)].map((x) => Number(x.value));
+    else if (fl.type === 'checkbox') body[fl.name] = v ? 1 : 0;
     else if (fl.type === 'number') body[fl.name] = v === '' || v == null ? null : (fl.cents ? Math.round(parseFloat(v) * 100) : Number(v));
     else if (fl.num) body[fl.name] = v === '' ? null : Number(v);
     else if (v !== undefined) body[fl.name] = v;
@@ -40,8 +46,10 @@ App.A.crSave = async (f) => {
   if (s.transform) s.transform(body);
   await guard($('button', f), async () => {
     const r = await api(id ? `${s.url}/${id}` : s.url, { method: id ? 'PUT' : 'POST', body });
+    if (s.after) await s.after(r, body, id); // pasos extra después de guardar (p. ej. buses del grupo)
     closeModal(); toast('Guardado', 'ok');
-    if (r && r.temp_password) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`);
+    const temp = r && (r.temp_password || r.admin_temp_password); // admin_temp_password: administrador inicial de una cooperativa nueva
+    if (temp) modal('Usuario creado', html`<p>Entrega esta contraseña temporal (se pedirá cambiarla al ingresar):</p><div class="alert ok mono" style="font-size:1.4rem;text-align:center">${temp}</div>`);
     await crudRender($('#crud_' + s.key) || view(), s);
     if (s.onSaved) s.onSaved();
   });
@@ -69,11 +77,12 @@ route('/coop/trips', async (p, q) => {
   window.__trips = trips;
 }, CO);
 App.A.coopDate = (el) => go('/coop/trips?date=' + el.value);
-async function staffLists() { const u = await api('/coop/users'); return { drivers: u.filter((x) => x.role === 'BUS' && x.crew_position === 'CHOFER' && x.active), assistants: u.filter((x) => x.role === 'BUS' && x.crew_position === 'AYUDANTE' && x.active), buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
+// HU-51: un solo rol Bus; cualquiera del personal Bus puede ir como chofer o como acompañante
+async function staffLists() { const u = await api('/coop/users'), crew = u.filter((x) => x.role === 'BUS' && x.active); return { drivers: crew, assistants: crew, buses: (await api('/coop/buses')).filter((b) => b.status === 'ACTIVO') }; }
 App.A.tripEdit = async (el) => {
   const t = window.__trips.find((x) => String(x.id) === el.dataset.id), L = await staffLists();
   modal('Asignar viaje ' + ftime(t.depart_at), html`<form data-submit="tripSave" data-id="${t.id}"><div class="frm"><div><label>Bus</label><select name="bus_id">${opts(L.buses, t.bus_id, (b) => b.id, (b) => `${b.number} · ${b.plate}`)}</select></div><div><label>Chofer</label><select name="driver_id"><option value="">—</option>${opts(L.drivers, t.driver_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div>
-    <div><label>Ayudante</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
+    <div><label>Acompañante (opcional)</label><select name="assistant_id"><option value="">—</option>${opts(L.assistants, t.assistant_id, (u) => u.id, (u) => `${u.nombres} ${u.apellidos}`)}</select></div><div><label>Andén</label><input name="platform" value="${t.platform || ''}"></div></div><button class="btn mt">Guardar</button></form>`);
 };
 App.A.tripSave = (f) => guard($('button', f), async () => { const o = formObj(f); await api('/coop/trips/' + f.dataset.id, { method: 'PUT', body: { bus_id: +o.bus_id, driver_id: o.driver_id ? +o.driver_id : null, assistant_id: o.assistant_id ? +o.assistant_id : null, platform: o.platform } }); closeModal(); toast('Guardado', 'ok'); dispatch(); });
 App.A.tripCancel = async (el) => { const r = await promptBox('Cancelar viaje', 'Motivo (se notificará a los pasajeros)', { area: true, okLabel: 'Cancelar viaje' }); if (!r) return; try { const x = await api(`/coop/trips/${el.dataset.id}/cancel`, { method: 'POST', body: { reason: r } }); toast(`Viaje cancelado. ${x.orders} órdenes afectadas, ${x.refunds_pending} con devolución pendiente.`, 'ok'); dispatch(); } catch (e) { toast(e.message, 'err'); } };
@@ -139,12 +148,13 @@ let FQ = null;
 route('/coop/featured', async () => {
   const [st, list] = await Promise.all([api('/coop/featured-routes'), api('/coop/frequencies')]);
   const on = new Set(st.items), full = st.used >= st.limit;
-  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. El cupo lo fija el Administrador de la plataforma.</p>
-    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} usadas</b>${full ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
-    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa aún no tiene cupo de rutas destacadas. Solicítalo al Administrador.</div>` : ''}
-    ${list.filter((f) => f.active).map((f) => html`<label class="row" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer"><input type="checkbox" style="width:auto" data-change="featToggle" data-id="${f.id}" ${on.has(f.id) ? raw('checked') : ''} ${!on.has(f.id) && full || !canWrite() ? raw('disabled') : ''}><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></label>`)}</div>`);
+  const vig = (st.purchases || []).filter((p) => p.state === 'VIGENTE'), hasta = vig.length ? vig.map((p) => p.ends_on).sort()[0] : null;
+  paint(view(), html`<h1>Rutas destacadas</h1><p class="muted">Las rutas destacadas aparecen primero en la portada. Los espacios se compran al Administrador de la plataforma; marca con la estrella las rutas que quieres destacar.</p>
+    <div class="card"><div class="row spread mb"><b>${st.used} de ${st.limit} espacios usados</b>${full && st.limit ? html`<span class="chip warn">Cupo completo</span>` : ''}</div>
+    ${st.limit === 0 ? html`<div class="alert">Tu cooperativa no tiene espacios vigentes. Cómpralos al Administrador de la plataforma.</div>` : html`<p class="small muted">Espacios vigentes: ${vig.map((p) => `${p.slots} hasta el ${fdate(p.ends_on)}`).join(' · ')}${hasta ? '. Al vencer, se quitan las rutas que excedan el cupo.' : ''}</p>`}
+    ${list.filter((f) => f.active).map((f) => { const is = on.has(f.id), off = (!is && full) || !canWrite(); return html`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><button class="btn ghost sm" style="font-size:1.35rem;line-height:1;padding:2px 8px;color:${is ? '#E0A800' : 'var(--muted)'}" data-act="featToggle" data-id="${f.id}" data-on="${is ? 1 : 0}" ${off ? raw('disabled') : ''} aria-pressed="${is ? 'true' : 'false'}" title="${is ? 'Quitar de destacadas' : off && canWrite() ? 'Sin espacios libres' : 'Destacar esta ruta'}">${is ? '★' : '☆'}</button><b>${f.depart_time}</b> ${f.origin} → ${f.dest} <span class="small muted">${f.kind === 'DIRECTA' ? 'directo' : 'con paradas'}</span></div>`; })}</div>`);
 }, CO);
-App.A.featToggle = async (el) => { try { await api(el.checked ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: el.checked ? 'POST' : 'DELETE', body: el.checked ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
+App.A.featToggle = async (el) => { const add = el.dataset.on !== '1'; try { await api(add ? '/coop/featured-routes' : '/coop/featured-routes/' + el.dataset.id, { method: add ? 'POST' : 'DELETE', body: add ? { frequency_id: +el.dataset.id } : undefined }); } catch (e) { toast(e.message, 'err'); } dispatch(); };
 route('/coop/frequencies', async () => {
   const [list, terms, groups] = await Promise.all([api('/coop/frequencies'), api('/coop/terminals'), api('/coop/bus-groups')]);
   FQ = { list, terms, groups };
@@ -203,7 +213,13 @@ App.A.fqDel = async (el) => { if (!(await confirmBox('Eliminar frecuencia', 'Si 
 route('/coop/buses', async (p, q) => {
   const tab = q.tab || 'buses';
   paint(view(), html`<h1>Flota</h1><div class="tabs"><a class="${tab === 'buses' ? 'on' : ''}" href="#/coop/buses?tab=buses">Buses</a><a class="${tab === 'groups' ? 'on' : ''}" href="#/coop/buses?tab=groups">Grupos para hoja de ruta</a></div><div id="crud_${tab}"></div>`);
-  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true }] });
+  if (tab === 'groups') return crudRender($('#crud_groups'), { key: 'groups', title: 'Grupos de buses', url: '/coop/bus-groups', single: 'grupo', newLabel: 'Nuevo grupo', wide: true,
+    load: async () => ({ buses: await api('/coop/buses') }),
+    cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Descripción', (r) => r.description || '—'], ['Buses activos', (r) => r.buses]],
+    fields: (c, row) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'description', label: 'Descripción', full: true },
+      { name: 'bus_ids', label: 'Buses del grupo', type: 'checks', full: true, none: 'Todavía no hay buses: créalos en la pestaña Buses.', hint: 'Marca los buses que rotan en este grupo. Si un bus está en otro grupo, se mueve a este.',
+        options: c.buses.map((b) => [b.id, `N.º ${b.number} · ${b.plate}${b.group_name && (!row || b.group_id !== row.id) ? ` (ahora en ${b.group_name})` : ''}`]) }],
+    after: (r, body, id) => api(`/coop/bus-groups/${id || r.id}/buses`, { method: 'PUT', body: { bus_ids: body.bus_ids || [] } }) });
   const spec = {
     key: 'buses', title: '', url: '/coop/buses', single: 'bus', newLabel: 'Nuevo bus', wide: true,
     load: async () => ({ groups: await api('/coop/bus-groups'), tpls: await api('/coop/seat-templates') }),
@@ -299,11 +315,11 @@ route('/coop/staff', async () => {
   await crudRender($('#crud_staff'), {
     key: 'staff', title: '', url: '/coop/users', single: 'usuario', newLabel: 'Nuevo usuario', wide: true,
     load: async () => ({ offices: await api('/coop/offices') }),
-    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => roleName(r)], ['Licencia', (r) => (r.crew_position === 'CHOFER' ? `${r.license || '—'} (${r.license_expires || '—'})` : '—')], ['Activo', (r) => yesno(r.active)]],
+    cols: [['Nombre', (r) => html`<b>${r.nombres} ${r.apellidos}</b><div class="small muted">${r.email}</div>`], ['Rol', (r) => roleName(r)], ['Licencia', (r) => (r.role === 'BUS' && r.license ? `${r.license} (${r.license_expires || '—'})` : '—')], ['Activo', (r) => yesno(r.active)]],
     extra: (r) => html`<button class="btn sm sec" data-act="resetPass" data-id="${r.id}">Clave</button> `,
     fields: (c) => [{ name: 'nombres', label: 'Nombres', required: true }, { name: 'apellidos', label: 'Apellidos', required: true }, { name: 'email', label: 'Correo', type: 'email', required: true }, { name: 'cedula', label: 'Cédula', maxlength: 10 }, { name: 'phone', label: 'Celular' },
-      { name: 'role', label: 'Rol', type: 'select', options: [['BUS', 'Bus (chofer o ayudante)'], ['COOP_ADMIN', 'Cooperativa']] }, { name: 'crew_position', label: 'Posición en el bus', type: 'select', empty: '— no aplica —', options: [['CHOFER', 'Chofer'], ['AYUDANTE', 'Ayudante']] },
-      { name: 'license', label: 'N.º de licencia (choferes)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
+      { name: 'role', label: 'Rol', type: 'select', options: [['BUS', 'Bus'], ['COOP_ADMIN', 'Cooperativa']] },
+      { name: 'license', label: 'N.º de licencia (si conduce)' }, { name: 'license_expires', label: 'Vence licencia', type: 'date' }, { name: 'active', label: 'Activo', type: 'checkbox', def: 1 }],
   });
 }, CO);
 App.A.resetPass = async (el) => { if (!(await confirmBox('Restablecer contraseña', 'Se generará una contraseña temporal nueva.', 'Restablecer'))) return; try { const r = await api(`/coop/users/${el.dataset.id}/reset-password`, { method: 'POST' }); modal('Contraseña temporal', html`<div class="alert ok mono" style="font-size:1.4rem;text-align:center">${r.temp_password}</div>`); } catch (e) { toast(e.message, 'err'); } };
@@ -314,15 +330,17 @@ route('/coop/setup', async (p, q) => {
   paint(view(), html`<h1>Oficinas, bancos y perfil</h1><div class="tabs">${[['offices', 'Oficinas'], ['banks', 'Cuentas bancarias'], ['types', 'Tipos de asiento'], ['profile', 'Perfil y logo']].map(([k, l]) => html`<a class="${tab === k ? 'on' : ''}" href="#/coop/setup?tab=${k}">${l}</a>`)}</div><div id="crud_${tab}"></div>`);
   const box = $('#crud_' + tab);
   if (tab === 'offices') return crudRender(box, { key: 'offices', title: 'Oficinas', url: '/coop/offices', single: 'oficina', newLabel: 'Nueva oficina', load: async () => ({ terms: await api('/coop/terminals') }), cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Terminal', (r, c) => (c.terms.find((t) => t.id === r.terminal_id) || {}).name || '—']], fields: (c) => [{ name: 'name', label: 'Nombre', required: true }, { name: 'terminal_id', label: 'Terminal', type: 'select', num: true, empty: '—', options: c.terms.map((t) => [t.id, `${t.city} · ${t.name}`]) }] });
-  if (tab === 'banks') return crudRender(box, { key: 'banks', title: 'Cuentas bancarias para transferencias', url: '/coop/bank-accounts', single: 'cuenta', newLabel: 'Nueva cuenta', cols: [['Banco', (r) => html`<b>${r.bank}</b>`], ['Tipo', (r) => r.type], ['Número', (r) => html`<span class="mono">${r.number}</span>`], ['Titular', (r) => r.holder], ['RUC / CI', (r) => r.holder_id || '—'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'bank', label: 'Banco', required: true }, { name: 'type', label: 'Tipo', type: 'select', options: [['Ahorros', 'Ahorros'], ['Corriente', 'Corriente']] }, { name: 'number', label: 'N.º de cuenta', required: true }, { name: 'holder', label: 'Titular', required: true }, { name: 'holder_id', label: 'RUC / CI del titular' }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
+  if (tab === 'banks') return crudRender(box, { key: 'banks', title: 'Cuentas bancarias para transferencias', url: '/coop/bank-accounts', single: 'cuenta', newLabel: 'Nueva cuenta', cols: [['Banco', (r) => html`<b>${r.bank}</b>`], ['Tipo', (r) => r.type], ['Número', (r) => html`<span class="mono">${r.number}</span>`], ['Titular', (r) => r.holder], ['RUC / CI', (r) => r.holder_id || '—'], ['Activa', (r) => yesno(r.active)]], fields: [{ name: 'bank', label: 'Banco', required: true }, { name: 'type', label: 'Tipo', type: 'select', options: [['Ahorros', 'Ahorros'], ['Corriente', 'Corriente']] }, { name: 'number', label: 'N.º de cuenta', required: true, pattern: '[0-9]{6,20}', title: 'Solo dígitos, de 6 a 20' }, { name: 'holder', label: 'Titular', required: true }, { name: 'holder_id', label: 'RUC / CI del titular' }, { name: 'active', label: 'Activa', type: 'checkbox', def: 1 }] });
   if (tab === 'types') return crudRender(box, { key: 'types', title: 'Tipos de asiento y recargo', url: '/coop/seat-types', single: 'tipo', newLabel: 'Nuevo tipo', cols: [['Nombre', (r) => html`<b>${r.name}</b>`], ['Factor sobre la tarifa', (r) => r.factor_pct + '%'], ['Descripción', (r) => r.description || '—']], fields: [{ name: 'name', label: 'Nombre', required: true }, { name: 'factor_pct', label: 'Factor (% de la tarifa base)', type: 'number', def: 100, min: 10, max: 500 }, { name: 'description', label: 'Descripción', full: true }] });
   const pr = await api('/coop/profile');
-  paint(box, html`<div class="card"><form data-submit="saveCoop"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" readonly title="Solo el Administrador de la plataforma la cambia"></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" readonly title="Solo el Administrador de la plataforma lo cambia"></div><p class="full small muted" style="margin:0">La razón social y el RUC solo los cambia el Administrador de la plataforma.</p><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color principal</label><input type="color" name="color" value="${pr.color}"></div><div><label>Color secundario</label><input type="color" name="secondary_color" value="${pr.secondary_color || '#F2B705'}"></div>
-      <div><label>WhatsApp</label><input name="whatsapp" value="${pr.whatsapp || ''}" placeholder="593991234567"></div><div><label>Facebook</label><input name="facebook" value="${pr.facebook || ''}" placeholder="https://facebook.com/..."></div><div><label>Instagram</label><input name="instagram" value="${pr.instagram || ''}"></div><div><label>TikTok</label><input name="tiktok" value="${pr.tiktok || ''}"></div><div><label>Correo de soporte</label><input type="email" name="support_email" value="${pr.support_email || ''}"></div><div><label>Teléfono de soporte</label><input name="support_phone" value="${pr.support_phone || ''}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>
-    ${canWrite() ? html`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>Logo</h3>${pr.logo ? html`<img src="${pr.logo}" style="height:60px">` : ''}<div class="row"><input type="file" id="coopLogo" accept="image/png,image/jpeg,image/webp" style="max-width:320px"><button class="btn sec" data-act="uploadLogo" data-url="/coop/logo">Subir logo</button></div>` : ''}</div>`);
+  const logoBox = html`<div style="flex:0 0 210px;text-align:center"><label>Logo</label><div class="mt">${coopLogo(pr.logo, pr.short_name || pr.name, pr.color, 150)}</div>${canWrite() ? html`<input type="file" id="coopLogo" accept="image/png,image/jpeg,image/webp" class="mt" style="max-width:210px"><button class="btn sec sm mt" data-act="uploadLogo" data-url="/coop/logo">Subir logo</button>` : ''}<p class="small muted">Se muestra en el panel, en las rutas destacadas y en los boletos.</p></div>`;
+  paint(box, html`<div class="card"><div style="display:flex;flex-wrap:wrap-reverse;gap:20px;align-items:flex-end"><form data-submit="saveCoop" style="flex:1 1 420px;min-width:0"><div class="frm"><div class="full"><label>Razón social</label><input name="name" value="${pr.name}" readonly title="Solo el Administrador de la plataforma la cambia"></div><div><label>Nombre corto</label><input name="short_name" value="${pr.short_name || ''}"></div><div><label>RUC</label><input name="ruc" value="${pr.ruc || ''}" readonly title="Solo el Administrador de la plataforma lo cambia"></div><p class="full small muted" style="margin:0">La razón social y el RUC solo los cambia el Administrador de la plataforma.</p><div><label>Teléfono</label><input name="phone" value="${pr.phone || ''}"></div><div><label>Correo</label><input type="email" name="email" value="${pr.email || ''}"></div><div class="full"><label>Dirección</label><input name="address" value="${pr.address || ''}"></div><div><label>Color principal</label><input type="color" name="color" value="${pr.color}"></div><div><label>Color secundario</label><input type="color" name="secondary_color" value="${pr.secondary_color || '#F2B705'}"></div>
+      <div><label>WhatsApp</label><input name="whatsapp" value="${pr.whatsapp || ''}"></div><div><label>Facebook</label><input name="facebook" value="${pr.facebook || ''}" placeholder="https://facebook.com/..."></div><div><label>Instagram</label><input name="instagram" value="${pr.instagram || ''}"></div><div><label>TikTok</label><input name="tiktok" value="${pr.tiktok || ''}"></div><div><label>Correo de soporte</label><input type="email" name="support_email" value="${pr.support_email || ''}"></div><div><label>Teléfono de soporte</label><input name="support_phone" value="${pr.support_phone || ''}"></div></div>${canWrite() ? html`<button class="btn mt">Guardar</button>` : ''}</form>${logoBox}</div></div>`);
 }, CO);
 App.A.saveCoop = (f) => guard($('button', f), async () => { await api('/coop/profile', { method: 'PUT', body: formObj(f) }); toast('Perfil actualizado', 'ok'); });
-App.A.uploadLogo = (el) => guard(el, async () => { const inp = $('#coopLogo') || $('#siteLogo'), fd = new FormData(); if (!inp.files[0]) return toast('Elige una imagen', 'err'); fd.append('file', inp.files[0]); await api(el.dataset.url, { method: 'POST', form: fd }); toast('Logo actualizado', 'ok'); dispatch(); });
+App.A.uploadLogo = (el) => guard(el, async () => { const inp = $('#coopLogo') || $('#siteLogo'), fd = new FormData(); if (!inp.files[0]) return toast('Elige una imagen', 'err'); fd.append('file', inp.files[0]); const r = await api(el.dataset.url, { method: 'POST', form: fd });
+  if (el.dataset.url === '/coop/logo' && App.user.coop && r) App.user.coop.logo = r.logo; // el panel lateral muestra el logo nuevo sin volver a ingresar
+  shellKey = ''; toast('Logo actualizado', 'ok'); dispatch(); });
 
 /* ---------- Reportes ---------- */
 route('/coop/reports', async (p, q) => {

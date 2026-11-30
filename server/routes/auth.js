@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { db } = require('../db');
 const { sign, requireAuth, publicUser } = require('../lib/auth');
-const { validCedula, validEmail, httpError, nowLocal, addMinutes } = require('../lib/util');
+const { validCedula, validEmail, httpError, nowLocal, addMinutes, phoneOpt, nameReq, validName, MSG } = require('../lib/util');
 const { email, audit } = require('../lib/notify');
 
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false, skip: () => process.env.NODE_ENV === 'test', message: { error: 'Demasiados intentos, espera unos minutos.' } });
@@ -16,9 +16,11 @@ router.post('/register', limiter, (req, res) => {
   if (!strongPass(password)) throw httpError(400, 'La contraseña debe tener al menos 8 caracteres, letras y números');
   if (!validCedula(cedula)) throw httpError(400, 'Cédula inválida');
   if (!nombres || !apellidos) throw httpError(400, 'Ingresa tus nombres y apellidos');
+  nameReq(nombres, 'Nombres:'); nameReq(apellidos, 'Apellidos:'); req.body.phone = phoneOpt(phone); // HU-51
   if (!accept) throw httpError(400, 'Debes aceptar los términos y la política de privacidad');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(em)) throw httpError(409, 'Ese correo ya está registrado');
-  const r = db.prepare("INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role) VALUES(?,?,?,?,?,?, 'CLIENT')").run(em.trim(), cedula, nombres.trim(), apellidos.trim(), phone || null, bcrypt.hashSync(password, 10));
+  if (db.prepare('SELECT 1 FROM users WHERE cedula=?').get(String(cedula).trim())) throw httpError(409, 'Esa cédula ya tiene una cuenta. Ingresa con ella o recupera tu contraseña.'); // HU-51
+  const r = db.prepare("INSERT INTO users(email,cedula,nombres,apellidos,phone,password_hash,role) VALUES(?,?,?,?,?,?, 'CLIENT')").run(em.trim(), cedula, nombres.trim(), apellidos.trim(), req.body.phone, bcrypt.hashSync(password, 10));
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(r.lastInsertRowid);
   email(em, 'Bienvenido a RutaEC', `Hola ${nombres}, tu cuenta fue creada. Ya puedes comprar tus pasajes.`);
   res.status(201).json({ token: sign(u), user: publicUser(u) });
@@ -26,7 +28,13 @@ router.post('/register', limiter, (req, res) => {
 
 router.post('/login', limiter, (req, res) => {
   const { email: em, password } = req.body || {};
-  const u = db.prepare('SELECT * FROM users WHERE email=? OR cedula=?').get(String(em || '').trim(), String(em || '').trim());
+  const id = String(em || '').trim();
+  let u = db.prepare('SELECT * FROM users WHERE email=?').get(id);
+  if (!u) { // HU-51: con cédula solo si identifica a una sola cuenta
+    const byCed = db.prepare('SELECT * FROM users WHERE cedula=?').all(id);
+    if (byCed.length > 1) throw httpError(401, 'Hay más de una cuenta con esa cédula: ingresa con tu correo');
+    u = byCed[0];
+  }
   if (!u) throw httpError(401, 'Credenciales incorrectas');
   if (!u.active) throw httpError(403, 'Tu cuenta está suspendida');
   const now = nowLocal();
@@ -44,13 +52,15 @@ router.post('/login', limiter, (req, res) => {
 
 router.get('/me', requireAuth, (req, res) => {
   const u = publicUser(req.user);
-  if (u.coop_id) u.coop = db.prepare('SELECT id,name,short_name,color FROM cooperatives WHERE id=?').get(u.coop_id);
+  if (u.coop_id) u.coop = db.prepare('SELECT id,name,short_name,color,logo FROM cooperatives WHERE id=?').get(u.coop_id);
   if (u.office_id) u.office = db.prepare('SELECT * FROM offices WHERE id=?').get(u.office_id);
   u.unread = db.prepare('SELECT COUNT(*) c FROM notifications WHERE user_id=? AND read=0').get(u.id).c;
   res.json(u);
 });
 router.put('/me', requireAuth, (req, res) => {
-  const { nombres, apellidos, phone } = req.body || {};
+  const { nombres, apellidos } = req.body || {};
+  for (const [v, l] of [[nombres, 'Nombres:'], [apellidos, 'Apellidos:']]) if (v != null && v !== '' && !validName(v)) throw httpError(400, `${l} ${MSG.name}`); // HU-51
+  const phone = phoneOpt(req.body && req.body.phone);
   db.prepare('UPDATE users SET nombres=COALESCE(?,nombres), apellidos=COALESCE(?,apellidos), phone=COALESCE(?,phone) WHERE id=?').run(nombres || null, apellidos || null, phone || null, req.user.id);
   res.json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id)));
 });

@@ -1,6 +1,6 @@
 const { db, tx } = require('../db');
 const S = require('./settings');
-const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes, dow } = require('./util');
+const { nowLocal, addMinutes, randCode, validCedula, validEmail, httpError, diffMinutes, dow, validName, phoneOpt, MSG } = require('./util');
 const { hmac } = require('./auth');
 const { notify } = require('./notify');
 
@@ -17,8 +17,19 @@ function expireOrders() {
     db.prepare("UPDATE payments SET status='RECHAZADO', reject_reason='Reserva expirada' WHERE order_id=? AND status IN ('PENDIENTE')").run(o.id);
     if (o.buyer_id) notify(o.buyer_id, 'Reserva expirada', `Tu reserva ${o.code} expiró y los asientos fueron liberados. Puedes intentar nuevamente.`, '#/orders');
   }
-  return rows.length;
+  // HU-51: un comprobante que nadie validó antes de la salida no puede retener los asientos para siempre
+  const review = db.prepare("SELECT o.id, o.buyer_id, o.code, o.trip_id, MIN(t.from_ord) a FROM orders o JOIN tickets t ON t.order_id=o.id JOIN trips tr ON tr.id=o.trip_id WHERE o.status='EN_REVISION' AND tr.date <= ? GROUP BY o.id").all(now.slice(0, 10));
+  for (const o of review) {
+    const trip = getTrip(o.trip_id); if (!trip || !stopAt(trip, o.a) || departAtStop(trip, o.a) > now) continue;
+    db.prepare("UPDATE orders SET status='EXPIRADO' WHERE id=?").run(o.id);
+    db.prepare("UPDATE tickets SET status='EXPIRADO' WHERE order_id=? AND status='RESERVADO'").run(o.id);
+    db.prepare("UPDATE payments SET status='RECHAZADO', reject_reason='El bus salió antes de validar el pago: solicita la devolución a la cooperativa' WHERE order_id=? AND status='EN_REVISION'").run(o.id);
+    if (o.buyer_id) notify(o.buyer_id, 'Pago sin validar a tiempo', `El bus de la orden ${o.code} salió antes de que se validara tu comprobante. Solicita la devolución a la cooperativa.`, '#/orders');
+  }
+  return rows.length + review.length;
 }
+/** HU-51: ¿ya salió el bus de la parada del pasajero? */
+function departed(trip, ord, now = nowLocal()) { return ['EN_RUTA', 'FINALIZADO', 'CANCELADO'].includes(trip.status) || departAtStop(trip, ord) <= now; }
 
 function getTrip(id) {
   const t = db.prepare(`SELECT t.*, f.coop_id, f.depart_time, f.duration_min, f.kind, f.origin_terminal_id, f.dest_terminal_id, f.id AS freq_id,
@@ -90,7 +101,9 @@ function resolveCategory(p, tripDate) {
 function upsertPassenger(p) {
   const ex = db.prepare('SELECT * FROM passengers WHERE cedula=?').get(p.cedula);
   if (ex) {
-    db.prepare("UPDATE passengers SET nombres=?, apellidos=?, email=COALESCE(NULLIF(?,''),email), phone=COALESCE(NULLIF(?,''),phone), category=?, birth_date=COALESCE(?,birth_date), conadis_number=COALESCE(NULLIF(?,''),conadis_number) WHERE id=?").run(p.nombres, p.apellidos, p.email || '', p.phone || '', p.category, p.birth_date || null, p.conadis_number || '', ex.id);
+    // HU-51: los nombres registrados de una cédula no se sobrescriben (antes, comprar con la cédula de otra persona cambiaba
+    // el nombre en todos sus boletos). Solo se completan los datos que falten.
+    db.prepare("UPDATE passengers SET email=COALESCE(email, NULLIF(?,'')), phone=COALESCE(phone, NULLIF(?,'')), category=?, birth_date=COALESCE(birth_date, ?), conadis_number=COALESCE(conadis_number, NULLIF(?,'')) WHERE id=?").run(p.email || '', p.phone || '', p.category, p.birth_date || null, p.conadis_number || '', ex.id);
     return ex.id;
   }
   return db.prepare('INSERT INTO passengers(cedula,nombres,apellidos,email,phone,category,birth_date,conadis_number) VALUES(?,?,?,?,?,?,?,?)').run(p.cedula, p.nombres, p.apellidos, p.email || null, p.phone || null, p.category, p.birth_date || null, p.conadis_number || null).lastInsertRowid;
@@ -141,6 +154,8 @@ const createOrder = tx((o) => {
     const dupe = db.prepare(`SELECT 1 FROM tickets t JOIN passengers pa ON pa.id=t.passenger_id WHERE t.trip_id=? AND pa.cedula=? AND t.status IN ${ACTIVE} AND t.from_ord < ? AND t.to_ord > ?`).get(trip.id, ced, b, a);
     if (dupe) throw httpError(409, `El pasajero ${ced} ya tiene un boleto en este viaje y tramo`, 'PASSENGER_DUP');
     if (!String(p.nombres || '').trim() || !String(p.apellidos || '').trim()) throw httpError(400, 'Ingresa nombres y apellidos de cada pasajero');
+    if (!validName(p.nombres) || !validName(p.apellidos)) throw httpError(400, `Pasajero ${ced}: los nombres y apellidos ${MSG.name}`); // HU-51
+    p.phone = phoneOpt(p.phone, `El celular del pasajero ${ced}`);
     if (o.channel === 'WEB' && !validEmail(p.email)) throw httpError(400, `Correo inválido para el pasajero ${ced}`);
     if (p.email && !validEmail(p.email)) throw httpError(400, `Correo inválido (${p.email})`);
     let pr = priceTicket({ base, factorPct: seat.factor_pct, seasonPct: sp, category: cat });
@@ -148,7 +163,9 @@ const createOrder = tx((o) => {
       const min = Math.round(pr.base * cfg.driver_price_min_pct / 100), max = Math.round(pr.base * cfg.driver_price_max_pct / 100);
       const v = Math.round(+p.price_cents);
       if (v < min || v > max) throw httpError(400, `El precio debe estar entre ${(min / 100).toFixed(2)} y ${(max / 100).toFixed(2)}`);
-      pr = { base: v, discount: 0, fee: 0, total: v };
+      // HU-51: el precio del chofer es la tarifa; el descuento de ley se aplica igual sobre ese precio
+      const pct = cat === 'MENOR' ? cfg.discount_minor_pct : cat === 'TERCERA_EDAD' ? cfg.discount_senior_pct : cat === 'DISCAPACIDAD' ? cfg.discount_disability_pct : 0, d = Math.round(v * pct / 100);
+      pr = { base: v, discount: d, fee: 0, total: v - d };
     }
     lines.push({ seat, cat, p: { ...p, cedula: ced, category: cat }, pr });
   }
@@ -218,4 +235,4 @@ function ordersWithTickets(where, params) {
   }
   return orders;
 }
-module.exports = { resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, currentStop, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
+module.exports = { departed, resolveCategory, CONADIS_RE, expireOrders, getTrip, stopAt, currentStop, departAtStop, fareFor, seasonPct, priceTicket, seatMap, createOrder, issueTickets, ticketFull, maskCedula, ordersWithTickets, summarizeTrip, CATEGORIES, ACTIVE, upsertPassenger };
